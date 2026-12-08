@@ -182,6 +182,7 @@ const COMMANDS = {
   "parking-component": () => startComponentTool(["Parking"]),
   window: () => startPlacement("window"),
   "join-geom": () => startJoinTool("join"),
+  "sel-box": () => selectionBox(),
   "join-switch": () => startJoinTool("switch"),
   "unjoin-geom": () => startJoinTool("unjoin"),
   wjoin: async () => { if (await ensurePlan("Wall Joins")) Plan.setTool("joins"); },
@@ -389,6 +390,7 @@ function modifyEnabled(id) {
     return false;
   }
   if (["sel", "props", "v-vg"].includes(id)) return true;
+  if (id === "sel-box") return app.selection.length > 0 && ["plan", "elevation", "3d"].includes(app.view.kind);
   if (["join-geom", "join-switch", "unjoin-geom"].includes(id)) return !Sketch.active && ["plan", "elevation", "3d"].includes(app.view.kind);
   if (id.startsWith("paste") || ["clip-copy", "clip-cut", "match-type"].includes(id)) return !Sketch.active && Clip.enabled(id);
   if (id.startsWith("temp-") || ["hide-el", "hide-cat", "reveal", "override-el", "override-cat"].includes(id)) return !Sketch.active && Hide.enabled(id);
@@ -1450,6 +1452,8 @@ async function refreshView(force) {
       app.sceneStyle = scene.visual_style || "shaded";
       app.sceneGraphics = scene.graphics || {};
       app.vp.setMeshes(scene.meshes, app.selection, scene.patterns || {});
+      SectionBoxUI.set(scene.section_box);
+      draw3DEdit();
       app.sceneIds = new Set(scene.meshes.map((m) => m.id).filter((i) => typeof i === "number"));
       loadAppearances(app.vp, scene.appearances || {});
       // imported CAD drawings, as lines at their levels
@@ -2283,6 +2287,14 @@ function drawGrips3D(c) {
     c.beginPath(); c.arc(s.x, s.y, 5, 0, Math.PI * 2); c.fill(); c.stroke();
   }
 }
+// the section box's face grips take a press before anything else in the 3D view
+$("#viewport").addEventListener("pointerdown", (e) => {
+  if (ed3 || e.button !== 0 || app.view.kind !== "3d" || !SectionBoxUI.down(e.offsetX, e.offsetY)) return;
+  e.stopImmediatePropagation();
+  $("#viewport").setPointerCapture(e.pointerId);
+}, true);
+$("#viewport").addEventListener("pointermove", (e) => { if (SectionBoxUI.move(e.offsetX, e.offsetY)) { e.stopImmediatePropagation(); draw3DEdit(); } }, true);
+$("#viewport").addEventListener("pointerup", (e) => { if (SectionBoxUI.dragging) { e.stopImmediatePropagation(); SectionBoxUI.up(); } }, true);
 $("#viewport").addEventListener("pointerdown", (e) => {
   if (ed3 || e.button !== 0 || !grips3.length) return;
   const g = grip3At(e.offsetX, e.offsetY);
@@ -2311,13 +2323,14 @@ $("#viewport").addEventListener("pointerup", async (e) => {
 
 function draw3DEdit() {
   const cv = $("#viewport"), ov = $("#vp-over");
-  const showGrips = !ed3 && grips3.length && app.view.kind === "3d";
+  const showGrips = !ed3 && (grips3.length || SectionBoxUI.box) && app.view.kind === "3d";
   ov.classList.toggle("on", !!ed3 || !!showGrips);
   if (!app.vp) return;
   if (showGrips) {
     ov.width = cv.clientWidth; ov.height = cv.clientHeight;
     const c = ov.getContext("2d");
     c.clearRect(0, 0, ov.width, ov.height);
+    SectionBoxUI.draw(c);
     drawGrips3D(c);
     return;
   }
@@ -2681,6 +2694,20 @@ async function renderSectionBar() {
 }
 Plan.callbacks.openView = (viewId) => openView("elevation", viewId);
 // Callout: a box drawn in a plan, section or elevation makes a view of what is inside it (callouts.js)
+// Selection Box: a 3D view (this one, or the default 3D view) boxed round what is selected
+async function selectionBox() {
+  const ids = [...app.selection];
+  if (!ids.length) { setPrompt("Select the elements to box first.", true); return; }
+  let v = app.view.kind === "3d" ? viewById(app.view.viewId) : (app.info.views || []).find((x) => x.view_kind === "three_d" || x.view_kind === "3d");
+  if (!v) { setPrompt("There is no 3D view to box them in.", true); return; }
+  const ok = await run("section_box_selection", { view_id: v.id, ids });
+  if (ok === undefined || ok === null) return;
+  if (app.view.kind !== "3d") await openView(viewerOf(v.view_kind), v.id);
+  await refresh(true);
+  renderProperties();
+  setPrompt("Section box drawn round the selection. Drag its face arrows to adjust it, or untick Section Box in Properties.");
+}
+
 // Join Geometry and its kin: the views keep selecting as usual and the tool takes each pick
 function startJoinTool(kind) {
   if (Sketch.active) { setPrompt("Finish or cancel the sketch first.", true); return; }
@@ -4255,7 +4282,7 @@ async function initViewport() {
     });
     vp.onMenu((x, y) => showMenu(x, y, [...selectionMenuItems(), { label: "Mouse Buttons...", run: () => mouseButtonsDialog(vp) }]));
     // what is drawn over the view follows the camera
-    vp.onRender(() => { if (ed3 || grips3.length) draw3DEdit(); SunUI.draw(); });
+    vp.onRender(() => { if (ed3 || grips3.length || SectionBoxUI.box) draw3DEdit(); SunUI.draw(); });
     pill.textContent = `GPU: ${vp.info}`;
     pill.classList.add("ok");
     const btn = $("#stress");

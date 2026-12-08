@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::sectionbox::SectionBox;
 use crate::curve::Curve;
 use crate::element::*;
 use crate::geom::{polygon_area_abs, Point};
@@ -1305,9 +1306,19 @@ impl Document {
     /// graphics overrides, template link, and so on).
     pub fn patch_view(&mut self, id: Id, patch: &serde_json::Value) -> Result<(), String> {
         let Some(v) = self.view(id).cloned() else { return Err("not a view".into()) };
-        let nv: View = apply_patch(&v, patch)?;
+        let mut nv: View = apply_patch(&v, patch)?;
+        // a section box turned on for the first time starts round the whole model
+        if nv.section_box.enabled && !v.section_box.enabled && !nv.section_box.has_extent() {
+            nv.section_box = SectionBox { rotation_deg: nv.section_box.rotation_deg, ..self.section_box_around_model() };
+        }
         if nv == v {
             return Ok(());
+        }
+        if nv.section_box != v.section_box {
+            if nv.view_kind != ViewKind::ThreeD {
+                return Err("only a 3D view has a section box".into());
+            }
+            nv.section_box.check()?;
         }
         if nv.name.trim().is_empty() {
             return Err("a view needs a name".into());

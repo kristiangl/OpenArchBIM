@@ -2521,6 +2521,14 @@ impl Session {
                     _ => self.doc.switch_join_order(a, b).map(|_| json!({})),
                 }
             }
+            // Selection Box: the view's section box made round the elements given, and turned on
+            "section_box_selection" => {
+                let view = id_of(p, "view_id")?;
+                let ids: Vec<Id> = p.get("ids").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|v| v.as_u64()).collect()).unwrap_or_default();
+                let b = self.doc.section_box_around(&ids).ok_or("pick walls, floors, roofs, ceilings or components to box")?;
+                self.doc.patch_view(view, &json!({ "section_box": b }))?;
+                Ok(json!({}))
+            }
             "flip_walls" => {
                 let ids: Vec<Id> = p.get("ids").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|v| v.as_u64()).collect()).unwrap_or_default();
                 self.doc.flip_walls(&ids)?;
@@ -3596,6 +3604,22 @@ impl Session {
                 }
             }
         }
+        // the section box: everything cut back to it, the cut faces closed over
+        let section_box = view.and_then(|v| d.view(v)).map(|v| v.section_box.clone()).filter(|b| b.enabled && b.has_extent());
+        if let Some(b) = &section_box {
+            meshes = meshes
+                .into_iter()
+                .filter_map(|mut m| {
+                    let verts: Vec<f32> = serde_json::from_value(m["verts"].take()).ok()?;
+                    let cut = openarch_model::sectionbox::clip_mesh(&verts, b);
+                    if cut.is_empty() {
+                        return None;
+                    }
+                    m["verts"] = json!(cut);
+                    Some(m)
+                })
+                .collect();
+        }
         // surface patterns, which Hidden Line, Shaded and Consistent Colours draw on the faces: from the element's
         // material, its category's Object Style and the view's overrides, as elevations resolve them. Model patterns
         // in model mm on the face; drafting patterns in paper mm, which the view lays square to the screen
@@ -3639,7 +3663,9 @@ impl Session {
                 }
             }
         }
-        json!({ "revision": d.revision(), "meshes": meshes, "appearances": appearances, "patterns": patterns, "cad_imports": cad::scene(d, view, shown("Imported Drawings")),
+        json!({ "revision": d.revision(), "meshes": meshes, "appearances": appearances,
+            // the box's corners (mm), for the view to draw it and its grips
+            "section_box": section_box.as_ref().map(|b| json!({ "corners": b.corners(), "min": b.min, "max": b.max, "rotation_deg": b.rotation_deg })), "patterns": patterns, "cad_imports": cad::scene(d, view, shown("Imported Drawings")),
             "model_lines": if shown("Lines") { d.model_lines_3d(|i| hidden.contains(&i)).into_iter().map(|(id, c, pts)| json!({ "id": id, "color": c, "pts": pts })).collect::<Vec<_>>() } else { vec![] }, "visual_style": settings.as_ref().map(|s| s.visual_style),
             // the Graphic Display Options the 3D view draws (shadows and the sun come with `sun`)
             "graphics": settings.as_ref().map(|s| json!({ "showEdges": s.graphic_display.show_edges, "silhouettes": s.graphic_display.silhouettes, "transparency": s.graphic_display.transparency, "background": s.graphic_display.background,

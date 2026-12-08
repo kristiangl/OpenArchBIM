@@ -386,10 +386,22 @@ pub fn view_props(d: &Document, id: Id, v: &View) -> Value {
             locked(enum_select("Depth Clipping", "settings.depth_clipping", &name_of(&s.depth_clipping), &[("no_clip", "No clip"), ("clip_with_line", "Clip with line"), ("clip_without_line", "Clip without line")]), inc(TemplateProp::DepthClipping)),
         ]));
     } else {
-        groups.push(group("Extents", vec![
+        let mut extents = vec![
             boolean("Crop View", "crop.enabled", v.crop.enabled, true),
             boolean("Crop Region Visible", "crop.region_visible", v.crop.region_visible, v.crop.enabled),
-        ]));
+        ];
+        if v.view_kind == ViewKind::ThreeD {
+            // the box's extents in its own frame and its turn; the grips in the view drag its faces
+            let b = &v.section_box;
+            extents.push(boolean("Section Box", "section_box.enabled", b.enabled, true));
+            for (i, axis) in ["x", "y", "z"].iter().enumerate() {
+                let up = axis.to_uppercase();
+                extents.push(num(&format!("Section Box Min {up}"), &format!("section_box.min.{axis}"), b.min.arr()[i], b.enabled));
+                extents.push(num(&format!("Section Box Max {up}"), &format!("section_box.max.{axis}"), b.max.arr()[i], b.enabled));
+            }
+            extents.push(num("Section Box Rotation", "section_box.rotation_deg", b.rotation_deg, b.enabled));
+        }
+        groups.push(group("Extents", extents));
     }
     let mut tpl_opts = vec![("<None>".to_string(), nest("template", Value::Null), v.template.is_none())];
     for (tid, t) in d.view_templates() {

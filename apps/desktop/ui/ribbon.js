@@ -59,6 +59,7 @@ const MODIFY_TAB = [
       modifyItem("By Element", "overrideGfx", { project: "override-el" }),
       modifyItem("By Category", "overrideGfx", { project: "override-cat" }) ] }),
     modifyItem("Reveal Hidden Elements (RH)", "revealHidden", { project: "reveal" }, { iconOnly: true }),
+    modifyItem("Selection Box (BX)", "sectionBox", { project: "sel-box" }, { iconOnly: true }),
     modifyItem("Temporary Hide/Isolate", "tempHide", { project: "temp-hide-el" }, { iconOnly: true, menu: [
       modifyItem("Isolate Category (IC)", "tempHide", { project: "temp-iso-cat" }),
       modifyItem("Hide Category (HC)", "tempHide", { project: "temp-hide-cat" }),

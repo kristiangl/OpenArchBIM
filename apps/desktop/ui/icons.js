@@ -206,6 +206,7 @@ const ICONS = {
   join: '<rect x="3" y="8" width="11" height="11"/><rect class="a2" x="10" y="4" width="11" height="11"/>',
   cut: '<rect x="3" y="6" width="18" height="13" rx="1"/><circle class="a2" cx="12" cy="12.5" r="3.5" stroke-dasharray="2 1.6"/>',
   uncut: '<rect x="3" y="6" width="18" height="13" rx="1"/><path class="a2" d="M4 20L20 4"/>',
+  sectionBox: '<path d="M4 8 L12 4 L20 8 L20 16 L12 20 L4 16 Z"/><path class="a2" d="M4 8 L12 12 L20 8 M12 12 L12 20"/>',
   unjoin: '<rect x="2" y="8" width="8" height="8"/><rect class="a2" x="14" y="8" width="8" height="8"/>',
   properties: '<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M9 4v16"/><path class="a2" d="M5.5 9h1.5M5.5 13h1.5M12 9h6M12 13h6M12 17h4"/>',
   paste: '<rect x="5" y="4" width="14" height="17" rx="1"/><path class="af" d="M9 2.5h6v4H9z"/><path d="M8 11h8M8 15h5"/>',

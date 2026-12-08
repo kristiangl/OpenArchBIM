@@ -181,3 +181,45 @@ mod join_tests {
         assert!(s.handle("unjoin_geometry", &json!({ "a": f, "b": w })).is_err());
     }
 }
+
+#[cfg(test)]
+mod section_box_tests {
+    use crate::Session;
+    use serde_json::{json, Value};
+
+    fn call(s: &mut Session, m: &str, p: Value) -> Value {
+        s.handle(m, &p).unwrap_or_else(|e| panic!("{m} failed: {e}"))
+    }
+
+    #[test]
+    fn a_section_box_cuts_the_3d_view_and_can_be_drawn_round_a_selection() {
+        let mut s = Session::new();
+        let level = s.doc.levels()[0].0;
+        let wt = s.doc.wall_types()[0].0;
+        let a = call(&mut s, "add_wall", json!({ "type_id": wt, "level_id": level, "start": [0, 0], "end": [6000, 0] }))["id"].as_u64().unwrap();
+        let b = call(&mut s, "add_wall", json!({ "type_id": wt, "level_id": level, "start": [0, 8000], "end": [6000, 8000] }))["id"].as_u64().unwrap();
+        let v3 = s.doc.views().into_iter().find(|(_, v)| v.view_kind == openarch_model::view::ViewKind::ThreeD).unwrap().0;
+        let ids = |s: &mut Session| -> Vec<u64> { call(s, "scene", json!({ "view_id": v3 }))["meshes"].as_array().unwrap().iter().filter_map(|m| m["id"].as_u64()).collect() };
+        assert!(call(&mut s, "scene", json!({ "view_id": v3 }))["section_box"].is_null());
+        // turned on, it starts round the whole model
+        call(&mut s, "patch_view", json!({ "id": v3, "patch": { "section_box": { "enabled": true } } }));
+        let shown = ids(&mut s);
+        assert!(shown.contains(&a) && shown.contains(&b));
+        // round the first wall only: the second is outside it
+        call(&mut s, "section_box_selection", json!({ "view_id": v3, "ids": [a] }));
+        let shown = ids(&mut s);
+        assert!(shown.contains(&a) && !shown.contains(&b), "{shown:?}");
+        assert_eq!(call(&mut s, "scene", json!({ "view_id": v3 }))["section_box"]["corners"].as_array().unwrap().len(), 8);
+        // one face moved: the box keeps the rest
+        call(&mut s, "patch_view", json!({ "id": v3, "patch": { "section_box": { "max": { "y": 9000.0 } } } }));
+        assert!(ids(&mut s).contains(&b));
+        // off, everything is back; on again, the same box
+        call(&mut s, "patch_view", json!({ "id": v3, "patch": { "section_box": { "enabled": false } } }));
+        assert!(call(&mut s, "scene", json!({ "view_id": v3 }))["section_box"].is_null());
+        call(&mut s, "patch_view", json!({ "id": v3, "patch": { "section_box": { "enabled": true } } }));
+        assert_eq!(s.doc.view(v3).unwrap().section_box.max.y, 9000.0);
+        // a plan has none
+        let plan = s.doc.views().into_iter().find(|(_, v)| v.view_kind == openarch_model::view::ViewKind::FloorPlan).unwrap().0;
+        assert!(s.handle("patch_view", &json!({ "id": plan, "patch": { "section_box": { "enabled": true } } })).is_err());
+    }
+}

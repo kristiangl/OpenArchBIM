@@ -629,6 +629,9 @@ pub struct View {
     /// so it opens and prints on sheets the same way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub orbit: Option<[f64; 6]>,
+    /// A 3D view's section box, kept with its extents while it is off.
+    #[serde(default, skip_serializing_if = "crate::sectionbox::SectionBox::is_unset")]
+    pub section_box: crate::sectionbox::SectionBox,
     #[serde(default)]
     pub view_kind: ViewKind,
     /// Associated level of a plan view.
@@ -745,6 +748,7 @@ impl View {
         View {
             name: name.into(),
             orbit: None,
+            section_box: Default::default(),
             view_kind: ViewKind::FloorPlan,
             level: Some(level),
             title_on_sheet: String::new(),
