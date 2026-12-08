@@ -1,0 +1,148 @@
+//! Callouts: the commands that draw and change them, what a plan, section or elevation draws for the callouts in it,
+//! and a callout's Properties. The model is crates/openarch-model/src/callout.rs.
+use serde_json::{json, Value};
+
+use openarch_model::callout::Callout;
+use openarch_model::{Document, Id};
+
+use crate::graphics::{style_for, Hint};
+use crate::props::{boolean, group, nest, num, ro, select};
+use crate::{id_of, point_of, Res, Session};
+
+/// Points arrive as [x, y]; the model stores {x, y}.
+fn patch_points(patch: &mut Value) -> Result<(), String> {
+    for key in ["min", "max", "head", "elbow"] {
+        match patch.get(key).cloned() {
+            Some(Value::Null) | None => {}
+            Some(v) => {
+                let p = point_of(&v)?;
+                patch[key] = json!({ "x": p.x, "y": p.y });
+            }
+        }
+    }
+    if let Some(Value::Array(pts)) = patch.get("sketch").cloned() {
+        let pts: Result<Vec<Value>, String> = pts.iter().map(|v| point_of(v).map(|p| json!({ "x": p.x, "y": p.y }))).collect();
+        patch["sketch"] = Value::Array(pts?);
+    }
+    Ok(())
+}
+
+/// Where a callout's head sits when it has not been moved: just outside the box's top right corner, 8 mm away on
+/// the parent's paper.
+fn head_of(c: &Callout, scale: f64) -> [f64; 2] {
+    let off = 8.0 * scale;
+    c.head.map_or([c.max.x + off, c.max.y + off], |p| [p.x, p.y])
+}
+
+/// The callouts drawn in a view, in its drawing coordinates (plan x, y or elevation u, z).
+pub(crate) fn drawing(d: &Document, view: Id) -> Value {
+    let Some(v) = d.view(view) else { return json!({ "callouts": [] }) };
+    let settings = d.effective_settings(view).unwrap_or_default();
+    if settings.overrides.annotation.get("Callouts").is_some_and(|o| !o.visible) {
+        return json!({ "callouts": [] });
+    }
+    let scale = settings.scale.max(1) as f64;
+    let callouts: Vec<Value> = d
+        .callouts_in(view)
+        .into_iter()
+        .filter(|(id, _)| !v.hidden_elements.contains(id))
+        .filter_map(|(id, c)| {
+            let style = style_for(d, &settings, "Callouts", None, v.element_overrides.get(&id), "normal", &Hint::default())?;
+            let (number, sheet, name) = d.callout_labels(c);
+            let shown = c.reference.or(c.view);
+            Some(json!({
+                "id": id, "view_id": shown, "reference": c.reference.is_some(), "name": name, "number": number, "sheet": sheet,
+                "min": [c.min.x, c.min.y], "max": [c.max.x, c.max.y], "sketch": c.sketch.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(),
+                "head": head_of(c, scale), "head_moved": c.head.is_some(), "elbow": c.elbow.map(|p| [p.x, p.y]),
+                "corner_radius_mm": c.corner_radius_mm, "pinned": c.pinned, "style": style,
+            }))
+        })
+        .collect();
+    json!({ "callouts": callouts })
+}
+
+/// A callout's Properties: the view it makes (with the callout as the selected marker), or for a reference callout
+/// the view it points at.
+pub(crate) fn props(d: &Document, id: Id, c: &Callout) -> Value {
+    if let Some((vid, view)) = c.view.and_then(|v| d.view(v).map(|x| (v, x))) {
+        let mut p = crate::props::view_props(d, vid, view);
+        p["selected_marker"] = json!(id);
+        return p;
+    }
+    let target = c.reference.unwrap_or(0);
+    let opts = d.callout_targets(c.parent).into_iter().map(|(vid, v)| (v.name.clone(), nest("reference", json!(vid)), vid == target)).collect();
+    json!({
+        "id": id, "kind": "Callout", "title": "Reference Callout", "type_label": "Callout",
+        "target": { "method": "patch_callout", "id": id },
+        "groups": [
+            group("Constraints", vec![boolean("Pinned", "pinned", c.pinned, true)]),
+            group("Graphics", vec![num("Corner Radius", "corner_radius_mm", c.corner_radius_mm, true)]),
+            group("Identity Data", vec![select("Referenced View", opts), ro("Drawn In", d.view(c.parent).map_or(String::new(), |v| v.name.clone()))]),
+        ],
+    })
+}
+
+impl Session {
+    pub(crate) fn handle_callouts(&mut self, method: &str, p: &Value) -> Option<Res> {
+        Some(match method {
+            // { view_id, a: [x, y], b: [x, y], reference: view id (a reference callout, no view of its own) } -> { id, view_id }
+            "add_callout" => (|| {
+                let (parent, a, b) = (id_of(p, "view_id")?, point_of(&p["a"])?, point_of(&p["b"])?);
+                let id = match p.get("reference").and_then(|v| v.as_u64()) {
+                    Some(target) => self.doc.add_reference_callout(parent, a, b, target)?,
+                    None => self.doc.add_callout(parent, a, b)?,
+                };
+                Ok(json!({ "id": id, "view_id": self.doc.callout(id).and_then(|c| c.view) }))
+            })(),
+            // { id, patch: any of min, max, head, elbow ([x, y] or null), sketch, corner_radius_mm, reference, pinned }
+            "patch_callout" => (|| {
+                let mut patch = p.get("patch").cloned().ok_or("missing patch")?;
+                patch_points(&mut patch)?;
+                self.doc.patch_callout(id_of(p, "id")?, &patch)?;
+                Ok(json!({}))
+            })(),
+            // { view_id } -> the views a reference callout drawn in that view can point at
+            "callout_targets" => (|| {
+                let parent = id_of(p, "view_id")?;
+                Ok(json!(self.doc.callout_targets(parent).iter().map(|(id, v)| json!({ "id": id, "name": v.name, "view_kind": v.view_kind })).collect::<Vec<_>>()))
+            })(),
+            _ => return None,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::Session;
+    use serde_json::{json, Value};
+
+    fn call(s: &mut Session, m: &str, p: Value) -> Value {
+        s.handle(m, &p).unwrap_or_else(|e| panic!("{m} failed: {e}"))
+    }
+
+    #[test]
+    fn callouts_are_drawn_in_their_parent_and_open_as_views() {
+        let mut s = Session::new();
+        let plan = s.doc.views().into_iter().find(|(_, v)| v.view_kind == openarch_model::view::ViewKind::FloorPlan).unwrap().0;
+        let r = call(&mut s, "add_callout", json!({ "view_id": plan, "a": [0, 0], "b": [3000, 2000] }));
+        let (id, view) = (r["id"].as_u64().unwrap(), r["view_id"].as_u64().unwrap());
+        let drawn = call(&mut s, "plan", json!({ "view_id": plan }));
+        let c = &drawn["callouts"][0];
+        assert_eq!((c["id"].as_u64(), c["view_id"].as_u64(), c["number"].as_str()), (Some(id), Some(view), Some("-")));
+        assert_eq!(c["max"], json!([3000.0, 2000.0]));
+        // its view is a cropped plan
+        let v = call(&mut s, "plan", json!({ "view_id": view }));
+        assert_eq!(v["crop"]["region"], json!([[0.0, 0.0], [3000.0, 2000.0]]));
+        // the head moves; Properties are the view's, with the callout as the selected marker
+        call(&mut s, "patch_callout", json!({ "id": id, "patch": { "head": [4000, 2500] } }));
+        assert_eq!(call(&mut s, "plan", json!({ "view_id": plan }))["callouts"][0]["head"], json!([4000.0, 2500.0]));
+        assert_eq!(call(&mut s, "describe", json!({ "id": id }))["selected_marker"].as_u64(), Some(id));
+        // moving it moves the box and the head together
+        call(&mut s, "transform", json!({ "ids": [id], "kind": "move", "dx": 100, "dy": 0 }));
+        let moved = &call(&mut s, "plan", json!({ "view_id": plan }))["callouts"][0];
+        assert_eq!((moved["min"].clone(), moved["head"].clone()), (json!([100.0, 0.0]), json!([4100.0, 2500.0])));
+        // deleting it deletes its view
+        call(&mut s, "delete", json!({ "ids": [id] }));
+        assert!(s.doc.view(view).is_none());
+    }
+}

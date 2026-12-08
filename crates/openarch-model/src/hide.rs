@@ -95,6 +95,7 @@ impl Document {
             Element::Dimension(_) => "Dimensions",
             Element::Spot(s) => match s.kind { SpotKind::Elevation => "Spot Elevations", SpotKind::Coordinate => "Spot Coordinates", SpotKind::Slope => "Spot Slopes" },
             Element::Section(_) => "Sections",
+            Element::Callout(_) => "Callouts",
             Element::ElevationMarker(_) => "Elevations",
             Element::DetailLine(_) | Element::ModelLine(_) => "Lines",
             Element::RefPlane(_) => "Reference Planes",

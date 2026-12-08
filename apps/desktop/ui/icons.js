@@ -145,6 +145,7 @@ const ICONS = {
   view3d: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/><path class="af" d="M4 7.5L12 12v9l-8-4.5z"/>',
   // a section line split into two runs joined by a square jog
   splitSegment: '<path d="M2 7h9v10h11"/><path class="a2" d="M11 7v10"/><circle class="f" cx="11" cy="7" r="1.5"/><circle class="f" cx="11" cy="17" r="1.5"/>',
+  callout: '<rect x="2.5" y="3" width="13" height="10" rx="2.5"/><path d="M15.5 13l2.4 2.4"/><circle cx="19.5" cy="18" r="3"/><path d="M16.5 18h6"/>',
   section: '<circle cx="7" cy="7" r="4"/><path class="af" d="M3 7a4 4 0 0 1 8 0z"/><path d="M7 11v10" stroke-dasharray="3 2"/><path class="a2" d="M7 21h6l-2-2"/>',
   elevation: '<circle cx="12" cy="13.5" r="5.5"/><path class="af" d="M12 2.5l5.5 7h-11z"/>',
   drafting: '<rect x="3" y="3" width="18" height="18" rx="1"/><path class="a2" d="M7 17L17 7"/><path d="M7 17h4M17 7v4"/>',
@@ -342,7 +343,7 @@ const ICON_ALIAS = {
   parking: "parking", linemark: "lineMark", kerb: "kerb", "kerb-ramp": "kerbRamp",
   "export-ifc": "exportIfc", "tag-revision": "revisionTag", "color-legend": "colorLegend", "a-flip": "flip", "a-fit": "zoomFit",
   // view
-  "v-plan": "planView", "v-floorplan": "planView", "v-ceilingplan": "ceilingPlan", "v-3d": "view3d", "v-section": "section", "v-elev": "elevation",
+  "v-plan": "planView", "v-floorplan": "planView", "v-ceilingplan": "ceilingPlan", "v-3d": "view3d", "v-section": "section", "v-callout": "callout", "v-elev": "elevation",
   "v-draft": "drafting", "v-legend": "legend", "v-sched": "schedule", "v-sched-qty": "schedule", "v-sched-mto": "schedule", "v-sched-sheets": "sheet", "v-sched-views": "schedule", "v-sheet": "sheet", "v-dup": "dupView", "v-vg": "visibility",
   "v-filters": "filters", "v-template": "template",
   // manage

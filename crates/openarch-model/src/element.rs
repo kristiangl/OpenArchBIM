@@ -772,6 +772,7 @@ pub enum Element {
     ModelText(crate::modeltext::ModelText),
     /// The project's keynote table (keynote.rs).
     KeynoteTable(crate::keynote::KeynoteTable),
+    Callout(crate::callout::Callout),
 }
 
 impl Element {
@@ -832,6 +833,7 @@ impl Element {
             Element::SlabEdge(_) => "SlabEdge",
             Element::ModelText(_) => "Model Text",
             Element::KeynoteTable(_) => "KeynoteTable",
+            Element::Callout(_) => "Callout",
             Element::Family(_) => "Family",
             Element::FamilyType(_) => "FamilyType",
             Element::FamilyInstance(_) => "FamilyInstance",

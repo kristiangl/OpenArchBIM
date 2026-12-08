@@ -375,6 +375,28 @@ impl Document {
     /// Move, Rotate or Mirror elements, or copy them transformed. Returns the ids of
     /// the elements that now sit in the new place (the copies when `opt.copy`).
     pub fn transform_elements(&mut self, ids: &[Id], x: Xform, opt: EditOptions) -> Result<Vec<Id>, String> {
+        // callouts move by their box (a plan callout's crop follows); they are not copied, turned or mirrored
+        let callouts: Vec<Id> = ids.iter().copied().filter(|i| self.callout(*i).is_some()).collect();
+        if !callouts.is_empty() {
+            if opt.copy || !matches!(x, Xform::Move { .. }) {
+                return Err("Callouts move; they do not copy, rotate or mirror. Draw another callout to make a new view.".into());
+            }
+            let rest: Vec<Id> = ids.iter().copied().filter(|i| !callouts.contains(i)).collect();
+            return self.grouped("Move", |doc| {
+                for &c in &callouts {
+                    let co = doc.callout(c).cloned().ok_or("not a callout")?;
+                    let pt = |p: Point| serde_json::json!({ "x": x.apply(p).x, "y": x.apply(p).y });
+                    let mut patch = serde_json::json!({ "min": pt(co.min), "max": pt(co.max) });
+                    if let Some(h) = co.head { patch["head"] = pt(h); }
+                    if let Some(e) = co.elbow { patch["elbow"] = pt(e); }
+                    if !co.sketch.is_empty() { patch["sketch"] = serde_json::Value::Array(co.sketch.iter().map(|p| pt(*p)).collect()); }
+                    doc.patch_callout(c, &patch)?;
+                }
+                let mut out = if rest.is_empty() { vec![] } else { doc.transform_elements(&rest, x, opt)? };
+                out.extend(callouts.iter().copied());
+                Ok(out)
+            });
+        }
         // a toposolid's sub-divisions go with it; one that goes on its own has to stay on its toposolid
         let mut with: Vec<Id> = ids.to_vec();
         for &i in ids {

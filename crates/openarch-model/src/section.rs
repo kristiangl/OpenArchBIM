@@ -914,6 +914,15 @@ impl Document {
             _ => s.far_clip_mm.unwrap_or_else(|| self.section_fit_depth(s)),
         };
         let mut out: Vec<Slice> = runs.iter().map(|r| Slice { o, right, look, lo: r.u0, hi: r.u1, plane: r.d, depth, far: s.far_clip }).collect();
+        // a callout of the section takes the part of the runs inside its box
+        if let Some((a, b)) = self.callout_box(view) {
+            out.retain_mut(|sl| {
+                sl.lo = sl.lo.max(a.x);
+                sl.hi = sl.hi.min(b.x);
+                sl.hi > sl.lo
+            });
+            return (!out.is_empty()).then_some(out);
+        }
         if !self.view_cropped(view) {
             if let Some((lo, hi)) = self.model_bounds() {
                 let us: Vec<f64> = [Point::new(lo.x, lo.y), Point::new(hi.x, lo.y), Point::new(hi.x, hi.y), Point::new(lo.x, hi.y)].iter().map(|p| (p.x - o.x) * right.x + (p.y - o.y) * right.y).collect();
@@ -938,8 +947,12 @@ impl Document {
             let (a, b) = self.model_z_extent();
             (a - 1500.0, b + 1500.0)
         };
-        let (z0, z1) = if self.view_cropped(view) { s.z_range.unwrap_or_else(fit) } else { fit() };
-        Some(ElevFrame { origin: [first.o.x, first.o.y], look: [first.look.x, first.look.y], right: [first.right.x, first.right.y], left_mm: (-first.lo).max(0.0), right_mm: last.hi, depth_mm: first.depth, z_min: z0, z_max: z1 })
+        let (z0, z1) = match self.callout_box(view) {
+            Some((a, b)) => (a.y, b.y),
+            None if self.view_cropped(view) => s.z_range.unwrap_or_else(fit),
+            None => fit(),
+        };
+        Some(ElevFrame { origin: [first.o.x, first.o.y], look: [first.look.x, first.look.y], right: [first.right.x, first.right.y], left_mm: if self.callout_box(view).is_some() { -first.lo } else { (-first.lo).max(0.0) }, right_mm: last.hi, depth_mm: first.depth, z_min: z0, z_max: z1 })
     }
 
     /// Whether the section line shows in a plan whose cut plane is at `z`.

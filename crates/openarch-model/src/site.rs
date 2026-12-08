@@ -997,6 +997,17 @@ impl Document {
             for &id in ids {
                 match d.get(id).cloned() {
                     Some(Element::Level(_)) => d.delete_level(id)?,
+                    // a callout's view goes with its callout; the section or elevation it looks along stays
+                    Some(Element::Callout(_)) => {
+                        if d.callout(id).is_some() {
+                            d.delete_callout(id)?
+                        }
+                    }
+                    Some(Element::View(v)) if v.callout.is_some() => {
+                        if let Some(c) = v.callout.filter(|c| d.callout(*c).is_some()) {
+                            d.delete_callout(c)?
+                        }
+                    }
                     Some(Element::ElevationMarker(_)) => {
                         if d.elevation_marker(id).is_some() {
                             d.delete_marker(id)?
@@ -1027,6 +1038,8 @@ impl Document {
             if !rest.is_empty() {
                 d.delete(&rest)?;
             }
+            // callouts drawn in a view that has gone go too
+            d.prune_callouts()?;
             // a group whose members have all gone (a detail group's view deleted) goes too
             d.prune_empty_groups()
         })
@@ -1101,7 +1114,12 @@ impl Document {
             None => 15000.0,
         });
         let (z0, z1) = self.model_z_extent();
-        Some(ElevFrame { origin: [m.position.x, m.position.y], look: [look.x, look.y], right: [right.x, right.y], left_mm: l, right_mm: r, depth_mm: depth, z_min: z0 - 1500.0, z_max: z1 + 1500.0 })
+        let (mut z0, mut z1) = (z0 - 1500.0, z1 + 1500.0);
+        // a callout of the elevation takes the part inside its box
+        if let Some((a, b)) = self.callout_box(view) {
+            (l, r, z0, z1) = (-a.x, b.x, a.y, b.y);
+        }
+        Some(ElevFrame { origin: [m.position.x, m.position.y], look: [look.x, look.y], right: [right.x, right.y], left_mm: l, right_mm: r, depth_mm: depth, z_min: z0, z_max: z1 })
     }
 
     /// The plan footprint of each wall that is not hidden, as pieces (one per joined polygon, one per run of a curved

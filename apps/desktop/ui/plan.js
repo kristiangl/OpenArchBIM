@@ -7,7 +7,7 @@ const Plan = (() => {
   let ctx = canvas.getContext("2d");
   // renderTo: drawing a view onto a sheet or a page, at another size, with nothing selected and no tool showing
   let printing = false, printSize = null;
-  const cb = { crop() {}, editGroup() {}, groupPick() {}, placeGroup() {}, addSection() {}, openView() {}, editFloor() {}, editRoof() {}, tempEdit() {}, tempLines() {}, tempPin() {}, tempPromote() {}, dimCall() {}, dimRefresh() {}, dimText() {}, dimSettings: () => ({}), placeDims() {}, edit() {}, array() {}, offset() {}, trim() {}, align() {}, options() {}, addWall() {}, addWalls() {}, moveWallEnd() {}, moveWallEnds() {}, reshapeWall() {}, reshapePreview() {}, placeInstance() {}, placeComponent() {}, joinEnd() {}, placeMarker() {}, markerSlot() {}, addGrid() {}, gridFromLine() {}, patchGrid() {}, moveGridEnd() {}, toggleGridLock() {}, markerSlots: () => [true, false, false, false], select() {}, cursor() {}, tool() {}, prompt() {} };
+  const cb = { crop() {}, editGroup() {}, groupPick() {}, placeGroup() {}, addSection() {}, addCallout() {}, openView() {}, editFloor() {}, editRoof() {}, tempEdit() {}, tempLines() {}, tempPin() {}, tempPromote() {}, dimCall() {}, dimRefresh() {}, dimText() {}, dimSettings: () => ({}), placeDims() {}, edit() {}, array() {}, offset() {}, trim() {}, align() {}, options() {}, addWall() {}, addWalls() {}, moveWallEnd() {}, moveWallEnds() {}, reshapeWall() {}, reshapePreview() {}, placeInstance() {}, placeComponent() {}, joinEnd() {}, placeMarker() {}, markerSlot() {}, addGrid() {}, gridFromLine() {}, patchGrid() {}, moveGridEnd() {}, toggleGridLock() {}, markerSlots: () => [true, false, false, false], select() {}, cursor() {}, tool() {}, prompt() {} };
 
   let cam = { x: 3000, y: 2000, s: 0.1 }; // centre in mm, pixels per mm
   let data = { walls: [], floors: [], roofs: [], inserts: [], view: {}, crop: {} };
@@ -297,6 +297,7 @@ const Plan = (() => {
     for (const m of data.markers || []) out.push({ id: m.id, kind: "marker", ring: sq(m.x, m.y, rw), pinned: m.pinned, category: "Elevations", display: "normal" });
     for (const d of data.dimensions || []) { const h = Dims.hitRings(d); out.push({ id: d.id, kind: "dimension", ring: h.ring, rings: h.rings, pinned: d.pinned, category: "Dimensions", display: "normal" }); }
     for (const x of data.sections || []) { const h = Sections.hitRings(x); out.push({ id: x.id, kind: "section", ring: h.ring, rings: h.rings, pinned: x.pinned, category: "Sections", display: "normal" }); }
+    out.push(...Callouts.elements(calloutHost()));
     for (const x of data.spots || []) { const h = Spots.hitRings(x); out.push({ id: x.id, kind: "spot", ring: h.ring, rings: h.rings, pinned: x.pinned, category: x.category, display: "normal" }); }
     // detail lines, regions and text notes (details.js); what a sketch holds is picked there instead
     out.push(...Det.elements(), ...Spatial.elements(data, cam.s), ...Revisions.elements(data,cam.s), ...Tags.elements(data), ...Symbols.elements(data), ...Images.elements(data), ...RefPlanes.elements(data, cam.s), ...Foundations.elements(data), ...ModelText.elements(data), ...Ceilings.elements(data), ...Structure.elements(data), ...Topo.elements(data), ...Topo.labelElements(data), ...PropLines.elements(data), ...Cad.elements(data), ...Traffic.elements(data), ...Stairs.elements(data), ...Railings.elements(data), ...Ramps.elements(data), ...Areas.elements(data, cam.s), ...ColorFill.elements(data),
@@ -437,6 +438,8 @@ const Plan = (() => {
   // what a click here can pick, best first: each choice is a list of ids. Tab steps through them
   // (overlapping elements, then the run of connected walls).
   function candidates(sx, sy) { return groupify(rawCandidates(sx, sy)); }
+  // what Callouts (callouts.js) needs of this view
+  const calloutHost = () => ({ data, k: cam.s, printing, toScreen, toWorld: (x, y) => { const p = toWorld(x, y); return { x: p.x, y: p.y }; }, call: (m, p) => cb.dimCall(m, p), refresh: () => cb.dimRefresh() });
   function rawCandidates(sx, sy) {
     const p = toWorld(sx, sy);
     const tol = 4 / cam.s;
@@ -1761,6 +1764,8 @@ const Plan = (() => {
       Tags.draw(ctx, data, toScreen, cam.s, sel);
       Symbols.draw(ctx, data, toScreen, cam.s, sel);
       Images.draw(ctx, data, toScreen, cam.s, sel);
+      Callouts.draw(ctx, calloutHost(), sel);
+      if (tool === "callout" && draw && hover && !printing) Callouts.drawPreview(ctx, calloutHost(), draw.pts[0], hover);
       if (tool === "split" || tool === "splitgap") drawSplitHover();
       if (tool === "wall" && wallShape === "pick_lines" && pickHover && !printing) {
         const a = toScreen(pickHover.a), b = toScreen(pickHover.b);
@@ -2008,6 +2013,7 @@ const Plan = (() => {
       return draw ? "Click the end of the grid. Type a length and press Enter. Shift keeps to 45 degrees. Esc cancels." : "Click the start of the grid.";
     }
     if (tool === "secsplit") return Sections.splitPrompt();
+    if (tool === "callout") return draw ? "Click the opposite corner of the callout. It makes a view of what is inside the box. Esc cancels." : "Callout: click one corner of the box to call out.";
     if (tool === "section") return draw ? "Click the end of the section line. Shift keeps to 45 degrees. The view looks to the left of the direction you draw; flip it after. Esc cancels." : "Click the start of the section line.";
     if (tool === "elevation") return "Click to place the elevation marker. Space turns it 90 degrees. Tick the pointers you want views for in the options bar. Esc to stop.";
     if (tool === "legendcomp") return "Click where the component goes: a strip's left end, a symbol's centre. Esc finishes.";
@@ -2674,6 +2680,9 @@ const Plan = (() => {
     } else if (tool === "secsplit") {
       Sections.splitClick(sx, sy);
       return;
+    } else if (tool === "callout") {
+      if (!draw) draw = { pts: [p] };
+      else if (Math.abs(draw.pts[0].x - p.x) >= 50 && Math.abs(draw.pts[0].y - p.y) >= 50) { const a = draw.pts[0]; draw = null; const r3 = (v) => Math.round(v * 1000) / 1000; cb.addCallout([r3(a.x), r3(a.y)], [r3(p.x), r3(p.y)]); return; }
     } else if (tool === "section") {
       if (!draw) draw = { pts: [p] };
       else if (dist(draw.pts[0], p) > 100) { const a = draw.pts[0]; draw = null; cb.addSection([Math.round(a.x * 1000) / 1000, Math.round(a.y * 1000) / 1000], [Math.round(p.x * 1000) / 1000, Math.round(p.y * 1000) / 1000]); return; }
@@ -2714,6 +2723,7 @@ const Plan = (() => {
     if (tool === "select" && e.button === 0 && Tags.gripDown(e.offsetX, e.offsetY, { data: () => data, selection: () => sel, toScreen, toWorld: (x, y) => toWorld(x, y), render })) { down = null; return; }
     if (tool === "select" && e.button === 0 && Det.gripDown(e.offsetX, e.offsetY)) { down = null; return; }
     if (tool === "select" && e.button === 0 && Sections.down(e.offsetX, e.offsetY)) { down = null; return; }
+    if (tool === "select" && e.button === 0 && Callouts.down(calloutHost(), e.offsetX, e.offsetY, sel)) { down = null; return; }
     if (tool === "sketch" && e.button === 0 && Sketch.gripDown(e.offsetX, e.offsetY)) { down = null; return; }
     if (tool === "select" && e.button === 0 && cropSel) {
       const g = cropGrips.find((q) => Math.abs(e.offsetX - q.x) <= 7 && Math.abs(e.offsetY - q.y) <= 7);
@@ -2900,6 +2910,7 @@ const Plan = (() => {
     if (Tags.dragging) { Tags.gripMove(e.offsetX, e.offsetY); return; }
     if (Det.dragging) { Det.gripMove(e.offsetX, e.offsetY); return; }
     if (Sections.dragging) { Sections.dragMove(e.offsetX, e.offsetY); return; }
+    if (Callouts.dragging) { Callouts.move(calloutHost(), e.offsetX, e.offsetY); render(); return; }
     if (Sketch.gripDragging) { lastMouse = { x: e.offsetX, y: e.offsetY }; hover = snap(e.offsetX, e.offsetY); cb.cursor(hover); Sketch.gripMove(e.offsetX, e.offsetY, hover); return; }
     const moved = down && Math.hypot(e.offsetX - down.x, e.offsetY - down.y) > 5;
     if (moved && down.drag && !dragging) {
@@ -2955,6 +2966,7 @@ const Plan = (() => {
     if (Tags.dragging) { down = null; Tags.gripUp(e.offsetX, e.offsetY); return; }
     if (Det.dragging) { down = null; Det.gripUp(); return; }
     if (Sections.dragging) { down = null; Sections.up(e.offsetX, e.offsetY); return; }
+    if (Callouts.dragging) { down = null; Callouts.up(calloutHost()); return; }
     if (Sketch.gripDragging) { down = null; Sketch.gripUp(); return; }
     if (cdrag) { cdrag = false; down = null; Snap.clearOverride(); render(); return; }
     if (cropDrag) {
@@ -3063,6 +3075,7 @@ const Plan = (() => {
   canvas.addEventListener("dblclick", (ev) => { const e = unturn(ev);
     if (tool === "sketch") Sketch.dblclick();
     else if (tool === "select" && Dims.dblclick(e.offsetX, e.offsetY)) { /* the text dialog opened */ }
+    else if (tool === "select" && Callouts.dblclick(calloutHost(), e.offsetX, e.offsetY, sel)) { /* its view opened */ }
     else if (tool === "select" && Spots.dblclick(e.offsetX, e.offsetY)) { /* a bend came out of the leader */ }
     else if (tool === "grid" && gridShape === "multi" && draw) finishGridChain();
     else if (tool === "select") {
@@ -3412,6 +3425,13 @@ const Plan = (() => {
         const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
         const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
         cam = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, s: Math.min(size().w / ((x1 - x0) * 1.2 + 20 * ds), size().h / ((y1 - y0) * 1.2 + 20 * ds)) };
+        render();
+        return;
+      }
+      // a cropped plan (a callout's view, say) fits its crop region
+      if (data.crop && data.crop.enabled && data.crop.region) {
+        const [[x0, y0], [x1, y1]] = data.crop.region;
+        cam = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, s: Math.min(size().w / (Math.abs(x1 - x0) * 1.15 || 1), size().h / (Math.abs(y1 - y0) * 1.15 || 1)) };
         render();
         return;
       }

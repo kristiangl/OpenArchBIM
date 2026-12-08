@@ -36,7 +36,7 @@ Site
 - Parking bays, kerbs, kerb ramps and line marking
 
 Views and documentation
-- Plan, ceiling, elevation, section, drafting, legend and 3D views, with jogged sections, view ranges, depth cueing, view templates, filters, graphic display options (shadows, transparency, sketchy lines), sun path, and hide and isolate
+- Plan, ceiling, elevation, section, callout, drafting, legend and 3D views, with jogged sections, view ranges, depth cueing, view templates, filters, graphic display options (shadows, transparency, sketchy lines), sun path, and hide and isolate
 - Permanent and temporary dimensions, spot elevations, coordinates and slopes, text notes, detail lines, insulation, filled and masking regions, symbols, a north arrow that points to true north and a scale bar
 - Tags for doors, windows, rooms and areas, material tags, and keynotes from a keynote file with a keynote legend
 - Legends with wall, floor, roof and family components, and images (PNG, JPEG) in views and on sheets
@@ -101,9 +101,11 @@ then open http://127.0.0.1:8765. Windows previews use the Explorer file picker; 
 
 Selecting a section line shows its view properties. Edit Type selects a Section Tag; Marker Type Properties edits or duplicates its head and tail symbol choices. Elevation view types similarly select an Elevation Mark. Section end grips lengthen or shorten along the current cut plane, with a perpendicular range box throughout the drag; Align and Rotate can change its angle. New projects include separate Section Head and Section Tail families, anchored where their reference planes cross. The editable source families are in `crates/openarch-model/families`. Existing project families keep their saved artwork and type choices.
 
-Project files change format as features are added (format 33 at the time of writing). Older projects are upgraded on opening, but earlier app builds cannot open files saved by newer ones. File compatibility will settle before the first alpha.
+Project files change format as features are added (format 35 at the time of writing). Older projects are upgraded on opening, but earlier app builds cannot open files saved by newer ones. File compatibility will settle before the first alpha.
 
 For a key schedule, choose Schedule keys in New Schedule, select a category and name the key selector. Add instance fields or use Add Parameter for a project/shared parameter. Insert Data Row creates a key; edit its values, then assign it to elements in Properties or an ordinary schedule. Set the selector to (none) to unlock the values while keeping them.
+
+Callouts: View > Callout draws a box in a plan, section or elevation, which makes a view of what is inside it at about five times the scale (1:100 gives 1:20). The callout view is listed with its parent's kind of view in the Project Browser. Double-click the head to open it, drag the corner grips to change what it takes in, or drag the callout view's crop region, which moves the box. Deleting the callout or its view deletes both; deleting the parent view deletes its callouts.
 
 Rooms: Architecture > Room places a room with a click inside an enclosed area; its Modify tab panels turn Tag on Placement on or off, place rooms in every enclosed area, open Area and Volume Computations, and pick an unplaced room to place instead of a new one. Delete in a view leaves a room in the project, unplaced; Delete Row in a room schedule removes it. A room schedule's Embedded Schedule tab lists one category's elements under each room.
 

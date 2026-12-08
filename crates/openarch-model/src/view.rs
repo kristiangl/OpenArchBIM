@@ -686,6 +686,9 @@ pub struct View {
     /// The work plane Set chose for drawing model lines in the view (workplane.rs); a plan's is its level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub work_plane: Option<crate::workplane::WorkPlane>,
+    /// The callout that made this view (callout.rs): it shows the part of its parent view inside the callout's box.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub callout: Option<Id>,
 }
 
 /// A view type: what the New Plan dialog's Type list offers. Each kind of plan has at least one, and a type can
@@ -764,6 +767,7 @@ impl View {
             schedule: None,
             area_scheme: None,
             work_plane: None,
+            callout: None,
         }
     }
 
@@ -830,7 +834,7 @@ pub const MODEL_CATEGORIES: &[&str] = &[
 pub const SITE_POINT_CATEGORIES: [&str; 2] = ["Project Base Point", "Survey Point"];
 
 pub const ANNOTATION_CATEGORIES: &[&str] = &[
-    "Dimensions", "Elevations", "Grids", "Levels", "Matchline", "Room Tags", "Room Separation", "Revision Tags", "Scope Boxes", "Sections", "Spot Coordinates", "Spot Elevations", "Spot Slopes", "Text Notes",
+    "Callouts", "Dimensions", "Elevations", "Grids", "Levels", "Matchline", "Room Tags", "Room Separation", "Revision Tags", "Scope Boxes", "Sections", "Spot Coordinates", "Spot Elevations", "Spot Slopes", "Text Notes",
     "Reference Planes", "Revision Clouds", "Detail Items", "Generic Annotations", "Keynote Tags", "Door Tags", "Window Tags", "Material Tags", "Wall Tags",
 ];
 

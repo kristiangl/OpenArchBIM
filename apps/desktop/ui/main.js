@@ -174,6 +174,7 @@ const COMMANDS = {
   grid: () => startGridTool(),
   "v-elev": () => startElevationTool(),
   "v-section": () => startSectionTool(),
+  "v-callout": () => startCalloutTool(),
   "split-segment": () => { const s = selectedSection(); if (s) Plan.startSplitSegment(s.id); },
   door: () => startPlacement("door"),
   component: () => startComponentTool(),
@@ -432,7 +433,7 @@ const DRAFTING_OK = new Set(["det-line", "det-insulation", "symbol", "north", "s
   "edit-boundary", "det-revcloud", "tag-revision", "mi-pick", "mi-draw", "del", "mv", "cp", "ro", "mi", "of", "tr", "al", "me", "ar", "gp", "det-group",
   "pin", "unpin", "det-comp", "clip-copy", "clip-cut", "paste", "paste-same", "paste-current", "match-type", "create-similar", "reveal", "show-wp", "export",
   "export-ifc", "open-ifc", "import-ifc", "project-info", "load-family", "open-log"]);
-const draftingOk = (id) => DRAFTING_OK.has(id) || (/^(m-|temp-|hide-|override-|v-)/.test(id) && !["v-elev", "v-section", "m-addset", "m-pickedit"].includes(id));
+const draftingOk = (id) => DRAFTING_OK.has(id) || (/^(m-|temp-|hide-|override-|v-)/.test(id) && !["v-elev", "v-section", "v-callout", "m-addset", "m-pickedit"].includes(id));
 const projectCommand = (id) => {
   const f = COMMANDS[id];
   if (!f || !inDrafting() || draftingOk(id)) return f;
@@ -2663,6 +2664,25 @@ async function renderSectionBar() {
   pick.onchange = () => { app.secRef.view = Number(pick.value); };
 }
 Plan.callbacks.openView = (viewId) => openView("elevation", viewId);
+// Callout: a box drawn in a plan, section or elevation makes a view of what is inside it (callouts.js)
+async function startCalloutTool() {
+  if (Sketch.active) { setPrompt("Finish or cancel the sketch first.", true); return; }
+  if (app.view.kind === "elevation") { Elev.setTool("callout"); setPrompt("Callout: click one corner of the box to call out."); return; }
+  if (app.view.kind === "plan" && !(app.info.views || []).some((v) => v.id === app.view.viewId && ["drafting", "legend"].includes(v.view_kind))) { Plan.setTool("callout"); setPrompt("Callout: click one corner of the box to call out."); return; }
+  setPrompt("A callout is drawn in a plan, section or elevation view: open one first.", true);
+}
+Callouts.onOpen = (viewId) => { const v = (app.info.views || []).find((x) => x.id === viewId); if (v) openView(viewerOf(v.view_kind), viewId); };
+const calloutMade = async (r, host) => {
+  if (!r) return;
+  host.setTool("select");
+  await refresh();
+  app.selection = [r.id]; host.setSelection([r.id]);
+  await renderProperties();
+  updateRibbonContext();
+  setPrompt("Callout created. Double-click its head or open it in the Project Browser to see the view. Drag the corner grips to change what it takes in.");
+};
+Plan.callbacks.addCallout = async (a, b) => calloutMade(await run("add_callout", { view_id: app.view.viewId, a, b }), Plan);
+Elev.callbacks.addCallout = async (a, b) => calloutMade(await run("add_callout", { view_id: app.view.viewId, a, b }), Elev);
 Plan.callbacks.addSection = async (start, end) => {
   const ref = app.secRef.on && app.secRef.view != null ? { reference: app.secRef.view } : {};
   const r = await run("add_section", { level_id: curLevelId(), start, end, ...ref });

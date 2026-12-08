@@ -35,6 +35,7 @@ mod topo;
 mod propline;
 mod cad;
 mod traffic;
+mod callouts;
 mod structural;
 mod areas;
 mod clipboard;
@@ -355,6 +356,9 @@ impl Session {
             return r;
         }
         if let Some(r) = self.handle_traffic(method, p) {
+            return r;
+        }
+        if let Some(r) = self.handle_callouts(method, p) {
             return r;
         }
         if let Some(r) = self.handle_propline(method, p) {
@@ -2649,6 +2653,9 @@ impl Session {
             o.extend(detail_json(d, vid, &settings));
             if let Some(revisions)=revisions::drawing(d,vid).as_object(){o.extend(revisions.clone());}
             if let Some(tags) = self.tag_drawing(vid).as_object() { o.extend(tags.clone()); } o.insert("symbols".into(), symbols_json(d, vid)); o.insert("images".into(), images_json(d, vid));
+            if let Some(t) = callouts::drawing(d, vid).as_object() { o.extend(t.clone()); }
+            // a callout view is cropped by its callout: its crop grips belong to the callout in the parent view
+            o.insert("callout_of".into(), json!(d.callout_of_view(vid).map(|(id, c)| json!({ "id": id, "parent": c.parent }))));
         }
         // permanent dimensions, measured in the view's own frame
         let hidden_here = d.view(vid).map(|x| x.hidden_elements.clone()).unwrap_or_default();
@@ -3322,6 +3329,7 @@ impl Session {
             if let Some(t) = propline::drawing(d, vid).as_object() { o.extend(t.clone()); }
             if let Some(t) = cad::drawing(d, vid).as_object() { o.extend(t.clone()); }
             if let Some(t) = traffic::drawing(d, vid).as_object() { o.extend(t.clone()); }
+            if let Some(t) = callouts::drawing(d, vid).as_object() { o.extend(t.clone()); }
             if let Some(t) = structural::drawing(d, vid).as_object() { o.extend(t.clone()); }
             if let Some(c) = stairs::drawing(d, vid).as_object() { o.extend(c.clone()); }
             if let Some(c) = railings::drawing(d, vid).as_object() { o.extend(c.clone()); }
@@ -3684,6 +3692,7 @@ impl Session {
             Element::Level(l) => Ok(props::level_props(d, id, l)),
             Element::ElevationMarker(m) => Ok(props::marker_props(d, id, m)),
             Element::Section(s) => Ok(props::section_props(d, id, s)),
+            Element::Callout(c) => Ok(callouts::props(d, id, c)),
             Element::Grid(g) => Ok(props::grid_props(d, id, g)),
             Element::Dimension(x) => Ok(props::dimension_props(d, id, x)),
             Element::Spot(x) => Ok(props::spot_props(d, id, x)),

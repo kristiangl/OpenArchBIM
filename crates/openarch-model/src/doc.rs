@@ -846,6 +846,7 @@ impl Document {
             Some(Element::FamilyInstance(i)) => i.pinned,
             Some(Element::ElevationMarker(m)) => m.pinned,
             Some(Element::Section(s)) => s.pinned,
+            Some(Element::Callout(c)) => c.pinned,
             Some(Element::Level(l)) => l.pinned,
             Some(Element::Grid(g)) => g.pinned,
             Some(Element::GroupInstance(g)) => g.pinned,
@@ -923,6 +924,7 @@ impl Document {
                 Element::FamilyInstance(i) => i.pinned = pinned,
                 Element::ElevationMarker(m) => m.pinned = pinned,
                 Element::Section(s) => s.pinned = pinned,
+                Element::Callout(c) => c.pinned = pinned,
                 Element::Level(l) => l.pinned = pinned,
                 Element::Grid(g) => g.pinned = pinned,
                 Element::GroupInstance(g) => g.pinned = pinned,
@@ -1352,7 +1354,23 @@ impl Document {
             nv.elevation.as_ref().and_then(|e| self.elevation_marker(e.marker))
                 .map(|m| m.slots.iter().flatten().copied().filter(|other| *other != id).collect()).unwrap_or_default()
         } else { vec![] };
+        // a plan callout's crop region and its callout's box are one: the box in the parent plan follows the crop
+        let callout = match (nv.callout, nv.crop.region) {
+            (Some(cid), Some((a, b))) if nv.view_kind.is_plan() && nv.crop.region != v.crop.region => self.callout(cid).map(|c| {
+                let mut c = c.clone();
+                c.min = Point::new(a.x.min(b.x), a.y.min(b.y));
+                c.max = Point::new(a.x.max(b.x), a.y.max(b.y));
+                (cid, c)
+            }),
+            _ => None,
+        };
+        if nv.callout != v.callout {
+            return Err("a view stays with the callout that made it".into());
+        }
         self.transact("Change view properties", |tx| {
+            if let Some((cid, c)) = callout {
+                tx.update(cid, Element::Callout(c))?;
+            }
             for other in siblings {
                 if let Some(mut sibling) = tx.doc_ref().view(other).cloned() {
                     sibling.view_type = nv.view_type;
