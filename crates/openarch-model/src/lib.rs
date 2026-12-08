@@ -100,6 +100,7 @@ pub mod geomjoin;
 pub mod sectionbox;
 pub mod roofsweep;
 pub mod stackwall;
+pub mod purge;
 
 pub use doc::{Document, JoinChange, Tx};
 pub use element::*;

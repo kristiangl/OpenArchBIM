@@ -1560,6 +1560,12 @@ impl Session {
                 let id = self.doc.add_floor(id_of(p, "type_id")?, id_of(p, "level_id")?, pts)?;
                 Ok(json!({ "id": id }))
             }
+            // Purge Unused: what nothing uses -> { items: [{ id, group, name, family }] }; purge { ids } -> { count }
+            "purgeable" => Ok(json!({ "items": self.doc.purgeable() })),
+            "purge" => {
+                let ids: Vec<Id> = p.get("ids").and_then(|v| v.as_array()).ok_or("missing ids")?.iter().filter_map(|v| v.as_u64()).collect();
+                Ok(json!({ "count": self.doc.purge(&ids)? }))
+            }
             "delete" => {
                 let ids: Vec<Id> = p
                     .get("ids")

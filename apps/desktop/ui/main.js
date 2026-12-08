@@ -224,6 +224,7 @@ const COMMANDS = {
   "m-phases": () => Phases.open(),
   "m-options": () => DesignOpts.open(),
   "m-warnings": () => Warnings.open(),
+  "m-purge": () => purgeUnusedDialog(),
   "m-addset": () => DesignOpts.addToSet(),
   "m-pickedit": () => DesignOpts.pickToEdit(),
   demolish: () => Phases.demolish(),
@@ -2756,6 +2757,72 @@ async function startRoofSweep(kind) {
   roofSweepTool = { kind, id: null };
   Plan.setTool("roofedge");
   setPrompt(`Roof: ${kind === "fascia" ? "Fascia" : "Gutter"}: pick the roof edges it runs along. Esc finishes.`);
+}
+// Manage > Purge Unused: what nothing in the project uses, grouped, all ticked; OK removes the ticked ones (one undo
+// step). A family's types are listed under it, and ticking the family ticks them all.
+async function purgeUnusedDialog() {
+  const r = await run("purgeable", {});
+  if (!r) return;
+  const items = r.items;
+  const fams = new Map(items.filter((i) => i.group === "Families" && i.family == null).map((i) => [i.id, i]));
+  openModal("Purge Unused", (body, foot, close) => {
+    const tree = document.createElement("div");
+    tree.id = "purge-tree";
+    tree.style.cssText = "max-height:60vh;overflow:auto;min-width:420px";
+    const boxes = [];
+    const row = (item, depth) => {
+      const l = document.createElement("label");
+      l.style.cssText = `display:block;padding-left:${depth * 18}px`;
+      const c = document.createElement("input");
+      c.type = "checkbox"; c.checked = true; c.dataset.id = item.id;
+      boxes.push(c);
+      // a type listed on its own (its family stays) says which family it is of
+      const fam = item.family != null && depth === 1 ? (app.info.families || []).find((f) => f.id === item.family) : null;
+      l.append(c, " ", (fam ? `${fam.name}: ` : "") + (item.name || "(unnamed)"));
+      return [l, c];
+    };
+    const groups = new Map();
+    for (const i of items) {
+      if (i.group === "Families" && i.family != null && fams.has(i.family)) continue; // under its family
+      if (!groups.has(i.group)) groups.set(i.group, []);
+      groups.get(i.group).push(i);
+    }
+    if (!items.length) tree.textContent = "Nothing in the project is unused.";
+    for (const [g, list] of [...groups].sort((a, b) => a[0].localeCompare(b[0]))) {
+      const d = document.createElement("details");
+      const s = document.createElement("summary");
+      s.textContent = `${g} (${list.length})`;
+      d.append(s);
+      for (const i of list) {
+        const [l, c] = row(i, 1);
+        d.append(l);
+        if (fams.has(i.id)) {
+          const kids = items.filter((k) => k.family === i.id).map((k) => { const [kl, kc] = row(k, 2); d.append(kl); return kc; });
+          c.onchange = () => kids.forEach((k) => { k.checked = c.checked; });
+        }
+      }
+      tree.append(d);
+    }
+    const msg = document.createElement("div");
+    msg.className = "modal-msg";
+    const note = document.createElement("div");
+    note.style.margin = "6px 0";
+    note.textContent = "Purging can leave more unused (a material only a purged type used, say): run it again to find those.";
+    body.append(tree, note, msg);
+    const all = button("Check All", () => boxes.forEach((b) => { b.checked = true; }));
+    const none = button("Check None", () => boxes.forEach((b) => { b.checked = false; }));
+    const ok = button("OK", async () => {
+      const ids = boxes.filter((b) => b.checked).map((b) => Number(b.dataset.id));
+      if (!ids.length) { close(); return; }
+      const res = await run("purge", { ids });
+      if (!res) return;
+      close();
+      await refresh();
+      setPrompt(`Purged ${res.count} unused item${res.count === 1 ? "" : "s"}. Undo brings them back.`);
+    }, true);
+    ok.id = "purge-ok";
+    foot.append(all, none, ok, button("Cancel", close));
+  });
 }
 async function breakUpStack(id) {
   const r = await run("break_up_stack", { id });
