@@ -181,6 +181,9 @@ const COMMANDS = {
   "site-component": () => startComponentTool(SITE_COMPONENT_CATEGORIES),
   "parking-component": () => startComponentTool(["Parking"]),
   window: () => startPlacement("window"),
+  "join-geom": () => startJoinTool("join"),
+  "join-switch": () => startJoinTool("switch"),
+  "unjoin-geom": () => startJoinTool("unjoin"),
   wjoin: async () => { if (await ensurePlan("Wall Joins")) Plan.setTool("joins"); },
   del: () => deleteSelection(),
   mv: () => startEditTool("move"),
@@ -386,6 +389,7 @@ function modifyEnabled(id) {
     return false;
   }
   if (["sel", "props", "v-vg"].includes(id)) return true;
+  if (["join-geom", "join-switch", "unjoin-geom"].includes(id)) return !Sketch.active && ["plan", "elevation", "3d"].includes(app.view.kind);
   if (id.startsWith("paste") || ["clip-copy", "clip-cut", "match-type"].includes(id)) return !Sketch.active && Clip.enabled(id);
   if (id.startsWith("temp-") || ["hide-el", "hide-cat", "reveal", "override-el", "override-cat"].includes(id)) return !Sketch.active && Hide.enabled(id);
   if (Sketch.active) return id === "sel" || id === "del" || !!SKETCH_MODIFY[id];
@@ -705,6 +709,8 @@ function renderDocTabs() {
 // and every other command waits for Finish or Cancel.
 const SKETCH_MODIFY = { sel: "select", mv: "move", cp: "copy", ro: "rotate", mi: "mirror", "mi-pick": "mirror", "mi-draw": "mirror", of: "offset", tr: "trim_corner", ts: "trim_single", tm: "trim_single", sp: "split", al: "align" };
 function runCommand(id, e) {
+  // another command ends Join Geometry
+  if (JoinTool.active && !["join-geom", "join-switch", "unjoin-geom"].includes(id)) JoinTool.stop();
   if (Sketch.active) {
     if (SKETCH_MODIFY[id]) {
       if (id === "mi-pick" || id === "mi-draw") Sketch.setOpts({ mirrorMode: id === "mi-pick" ? "pick" : "draw" });
@@ -1618,7 +1624,7 @@ Plan.callbacks.addWalls = async (segments) => {
 };
 Plan.callbacks.editFloor = (id) => { app.selection = [id]; Plan.setSelection([id]); startFloorSketch(id); };
 Plan.callbacks.editRoof = (id) => { app.selection = [id]; Plan.setSelection([id]); startRoofSketch(id); };
-Plan.callbacks.select = (ids) => { if (DesignOpts.onSelect(ids)) return; app.browserSel = null; app.selection = ids; app.tdimRefs = {}; app.tdimPins = (ids.length === 1 && app.tdimMemory[ids[0]]) || {}; app.vp?.setSelection(ids); renderProperties(); refreshTempDims(); updateRibbonContext(); refreshGrips3D(); };
+Plan.callbacks.select = (ids) => { if (JoinTool.onSelect(ids)) return; if (DesignOpts.onSelect(ids)) return; app.browserSel = null; app.selection = ids; app.tdimRefs = {}; app.tdimPins = (ids.length === 1 && app.tdimMemory[ids[0]]) || {}; app.vp?.setSelection(ids); renderProperties(); refreshTempDims(); updateRibbonContext(); refreshGrips3D(); };
 
 // ---- temporary dimensions ---------------------------------------------------------
 // The model works out the dimensions and what editing each one does (claude/interaction-tools.md, item 7).
@@ -1946,7 +1952,12 @@ function renderOptionsBar() {
   const secTool = inPlan && Plan.tool === "section";
   // Place Wall and Place Component add their panels to the Modify tab (one pass covers both)
   updateRibbonContext();
-  bar.hidden = !(wallTool || joinTool || editTool || sketchTool || levelTool || elevTool || gridTool || secTool);
+  const geomJoin = JoinTool.active && JoinTool.op === "join";
+  bar.hidden = !(wallTool || joinTool || editTool || sketchTool || levelTool || elevTool || gridTool || secTool || geomJoin);
+  // Join Geometry's one option, in any view it runs in
+  let gj = $("#ob-geomjoin");
+  if (!gj) { gj = document.createElement("span"); gj.id = "ob-geomjoin"; bar.append(gj); }
+  gj.hidden = !geomJoin;
   $("#ob-section").hidden = !secTool;
   $("#ob-grid").hidden = !gridTool;
   $("#ob-level").hidden = !levelTool;
@@ -1955,6 +1966,11 @@ function renderOptionsBar() {
   $("#ob-joins").hidden = !joinTool;
   $("#ob-edit").hidden = !editTool;
   $("#ob-sketch").hidden = !sketchTool;
+  if (geomJoin) {
+    const c = el("input", { type: "checkbox", id: "ob-multiple-join", checked: JoinTool.multiple, onchange: () => { JoinTool.multiple = c.checked; } });
+    gj.replaceChildren(el("label", { title: "Keep the first element and join each element picked after it to it" }, [c, " Multiple Join"]));
+    return;
+  }
   if (secTool) { renderSectionBar(); return; }
   if (gridTool) {
     const go = Plan.gridOptions(), sh = $("#ob-grid-shape"), off = $("#ob-grid-offset");
@@ -2665,6 +2681,14 @@ async function renderSectionBar() {
 }
 Plan.callbacks.openView = (viewId) => openView("elevation", viewId);
 // Callout: a box drawn in a plan, section or elevation makes a view of what is inside it (callouts.js)
+// Join Geometry and its kin: the views keep selecting as usual and the tool takes each pick
+function startJoinTool(kind) {
+  if (Sketch.active) { setPrompt("Finish or cancel the sketch first.", true); return; }
+  if (app.view.kind === "plan") Plan.setTool("select");
+  if (app.view.kind === "elevation") Elev.setTool("select");
+  JoinTool.start(kind);
+}
+
 async function startCalloutTool() {
   if (Sketch.active) { setPrompt("Finish or cancel the sketch first.", true); return; }
   if (app.view.kind === "elevation") { Elev.setTool("callout"); setPrompt("Callout: click one corner of the box to call out."); return; }
@@ -4215,6 +4239,7 @@ async function initViewport() {
     vp.onPick((id, additive) => {
       // design options: what is locked cannot be picked here either
       if (id !== null && DesignOpts.locked(id)) id = null;
+      if (id !== null && JoinTool.onSelect([id])) return;
       const hadSelection = app.selection.length > 0;
       let ids = additive ? [...app.selection] : [];
       if (id !== null) ids = ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id];

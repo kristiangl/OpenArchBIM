@@ -776,6 +776,7 @@ pub enum Element {
     /// The project's keynote table (keynote.rs).
     KeynoteTable(crate::keynote::KeynoteTable),
     Callout(crate::callout::Callout),
+    GeometryJoin(crate::geomjoin::GeometryJoin),
 }
 
 impl Element {
@@ -837,6 +838,7 @@ impl Element {
             Element::ModelText(_) => "Model Text",
             Element::KeynoteTable(_) => "KeynoteTable",
             Element::Callout(_) => "Callout",
+            Element::GeometryJoin(_) => "GeometryJoin",
             Element::Family(_) => "Family",
             Element::FamilyType(_) => "FamilyType",
             Element::FamilyInstance(_) => "FamilyInstance",

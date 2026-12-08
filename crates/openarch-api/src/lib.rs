@@ -2511,6 +2511,16 @@ impl Session {
                 })?;
                 Ok(json!({}))
             }
+            // Join Geometry: `a` is the element picked first (it cuts), `b` the second
+            "join_geometry" | "unjoin_geometry" | "switch_join_order" => {
+                let id = |k: &str| p.get(k).and_then(|v| v.as_u64()).ok_or_else(|| format!("{k} is required"));
+                let (a, b) = (id("a")?, id("b")?);
+                match method {
+                    "join_geometry" => Ok(json!({ "id": self.doc.join_geometry(a, b)? })),
+                    "unjoin_geometry" => self.doc.unjoin_geometry(a, b).map(|_| json!({})),
+                    _ => self.doc.switch_join_order(a, b).map(|_| json!({})),
+                }
+            }
             "flip_walls" => {
                 let ids: Vec<Id> = p.get("ids").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|v| v.as_u64()).collect()).unwrap_or_default();
                 self.doc.flip_walls(&ids)?;

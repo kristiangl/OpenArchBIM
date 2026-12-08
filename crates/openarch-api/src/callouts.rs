@@ -146,3 +146,38 @@ mod tests {
         assert!(s.doc.view(view).is_none());
     }
 }
+
+#[cfg(test)]
+mod join_tests {
+    use crate::Session;
+    use serde_json::{json, Value};
+
+    fn call(s: &mut Session, m: &str, p: Value) -> Value {
+        s.handle(m, &p).unwrap_or_else(|e| panic!("{m} failed: {e}"))
+    }
+
+    #[test]
+    fn join_geometry_runs_from_the_ui_commands() {
+        let mut s = Session::new();
+        let level = s.doc.levels()[0].0;
+        let wt = s.doc.wall_types()[0].0;
+        let ft = s.doc.floor_types()[0].0;
+        let w = call(&mut s, "add_wall", json!({ "type_id": wt, "level_id": level, "start": [0, 0], "end": [6000, 0] }))["id"].as_u64().unwrap();
+        call(&mut s, "patch_wall", json!({ "id": w, "patch": { "base_offset_mm": -150.0 } }));
+        let f = call(&mut s, "add_floor", json!({ "type_id": ft, "level_id": level, "points": [[-2000, -2000], [8000, -2000], [8000, 2000], [-2000, 2000]] }))["id"].as_u64().unwrap();
+        let r = call(&mut s, "add_section", json!({ "level_id": level, "start": [3000, -3000], "end": [3000, 3000] }));
+        let view = r["view_id"].as_u64().unwrap();
+        let lowest = |s: &mut Session| -> f64 {
+            let e = call(s, "elevation", json!({ "view_id": view }));
+            e["items"].as_array().unwrap().iter().filter(|i| i["cut"] == true && i["id"].as_u64() == Some(w)).flat_map(|i| i["polys"].as_array().unwrap().iter().flat_map(|p| p.as_array().unwrap().iter().map(|q| q[1].as_f64().unwrap())).collect::<Vec<_>>()).fold(f64::INFINITY, f64::min)
+        };
+        assert!((lowest(&mut s) + 150.0).abs() < 1e-6, "the wall runs down into the slab");
+        call(&mut s, "join_geometry", json!({ "a": f, "b": w }));
+        assert!(lowest(&mut s) > -1.0, "the slab cuts the foot off the wall");
+        assert!(s.handle("join_geometry", &json!({ "a": w, "b": f })).is_err(), "already joined");
+        call(&mut s, "switch_join_order", json!({ "a": w, "b": f }));
+        assert!((lowest(&mut s) + 150.0).abs() < 1e-6, "the wall cuts now");
+        call(&mut s, "unjoin_geometry", json!({ "a": f, "b": w }));
+        assert!(s.handle("unjoin_geometry", &json!({ "a": f, "b": w })).is_err());
+    }
+}

@@ -24,7 +24,10 @@ const MODIFY_TAB = [
     modifyItem("Copy", "copy", { project: "clip-copy" }),
     modifyItem("Match Type", "matchType", { project: "match-type" }) ] },
   { label: "Geometry", items: [
-    modifyItem("Join", "join", null), modifyItem("Unjoin", "unjoin", null),
+    modifyItem("Join", "join", { project: "join-geom" }, { menu: [
+      modifyItem("Join Geometry", "join", { project: "join-geom" }),
+      modifyItem("Switch Join Order", "join", { project: "join-switch" }) ] }),
+    modifyItem("Unjoin", "unjoin", { project: "unjoin-geom" }),
     modifyItem("Cut", "cut", null), modifyItem("Uncut", "uncut", null),
     modifyItem("Wall Joins", "wallJoins", { project: "wjoin" }), modifyItem("Paint", "paint", null) ] },
   { label: "Controls", items: [

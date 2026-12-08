@@ -1040,6 +1040,8 @@ impl Document {
             }
             // callouts drawn in a view that has gone go too
             d.prune_callouts()?;
+            // joins to an element that has gone go too
+            d.prune_geometry_joins()?;
             // a group whose members have all gone (a detail group's view deleted) goes too
             d.prune_empty_groups()
         })
@@ -2210,7 +2212,9 @@ impl Document {
             }
             items.retain(|it| !it.polys.is_empty() || !it.lines.is_empty());
             let mut far = vec![];
-            items.extend(self.section_cut_items(s, &hidden, &mut far, detail));
+            let mut cut = self.section_cut_items(s, &hidden, &mut far, detail);
+            self.apply_geometry_joins(&mut cut);
+            items.extend(cut);
             items.extend(far);
         }
         if let Some(c) = cue {
