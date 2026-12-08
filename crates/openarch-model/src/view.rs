@@ -632,6 +632,9 @@ pub struct View {
     /// A 3D view's section box, kept with its extents while it is off.
     #[serde(default, skip_serializing_if = "crate::sectionbox::SectionBox::is_unset")]
     pub section_box: crate::sectionbox::SectionBox,
+    /// A camera view's eye and target (camera.rs), kept in step with `orbit`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub camera: Option<crate::camera::Camera>,
     #[serde(default)]
     pub view_kind: ViewKind,
     /// Associated level of a plan view.
@@ -749,6 +752,7 @@ impl View {
             name: name.into(),
             orbit: None,
             section_box: Default::default(),
+            camera: None,
             view_kind: ViewKind::FloorPlan,
             level: Some(level),
             title_on_sheet: String::new(),

@@ -101,6 +101,7 @@ pub mod sectionbox;
 pub mod roofsweep;
 pub mod stackwall;
 pub mod purge;
+pub mod camera;
 
 pub use doc::{Document, JoinChange, Tx};
 pub use element::*;

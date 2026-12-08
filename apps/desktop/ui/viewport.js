@@ -1459,6 +1459,8 @@ void main() { o = vtint >= 0.99 ? vec4(0.85, 0.35, 0.08, 1.0) : vec4(edge.rgb, 1
     let patternGpu = new Map(); // a mesh's surface (pattern and colours) as JSON -> its backend pattern
     let lastVp = null; // the view and projection last drawn with, for box selection
     const cam = { az: -0.9, el: 0.5, dist: 38, target: [0, 0, 1.5] };
+    // a camera view's Far Clip Offset, metres from the eye (the far plane otherwise)
+    let farClip = 4000;
     let style = "shaded", stress = false, dirty = true, sized = false, last = performance.now(), frames = 0, acc = 0, fps = 0;
 
     function resize() {
@@ -1513,7 +1515,7 @@ void main() { o = vtint >= 0.99 ? vec4(0.85, 0.35, 0.08, 1.0) : vec4(edge.rgb, 1
       if (acc >= 500) { fps = (frames * 1000) / acc; frames = 0; acc = 0; if (stress) onFrame?.(fps, be.gpuMs); }
       const eye = eyePos();
       const aspect = canvas.width / canvas.height;
-      const vp = mat.mul(mat.perspective(0.9, aspect, 0.1, 4000), mat.lookAt(eye, cam.target, [0, 0, 1]));
+      const vp = mat.mul(mat.perspective(0.9, aspect, 0.1, farClip), mat.lookAt(eye, cam.target, [0, 0, 1]));
       lastVp = vp;
       const dark = matchMedia("(prefers-color-scheme: dark)").matches;
       // a picture for a sheet is on white paper
@@ -1893,6 +1895,7 @@ void main() { o = vtint >= 0.99 ? vec4(0.85, 0.35, 0.08, 1.0) : vec4(edge.rgb, 1
        * holds the surface patterns' definitions by name (model mm), drawn on the faces in Hidden Line, Shaded and
        * Consistent Colours.
        */
+      setFarClip(m) { farClip = m > 0.2 ? m : 4000; dirty = true; },
       setMeshes(list, selected = [], patterns = {}) {
         for (const m of meshes) be.free(m.g);
         // one pattern buffer for each pattern and colour in use (a definition may have changed under its name)
@@ -1979,7 +1982,7 @@ void main() { o = vtint >= 0.99 ? vec4(0.85, 0.35, 0.08, 1.0) : vec4(edge.rgb, 1
       /** Canvas pixel of a world point, for tests. */
       /** A function from a world point to its canvas pixel for the current camera, null behind the eye (for many points). */
       projector() {
-        const eye = eyePos(), vp = mat.mul(mat.perspective(0.9, canvas.clientWidth / canvas.clientHeight, 0.1, 4000), mat.lookAt(eye, cam.target, [0, 0, 1]));
+        const eye = eyePos(), vp = mat.mul(mat.perspective(0.9, canvas.clientWidth / canvas.clientHeight, 0.1, farClip), mat.lookAt(eye, cam.target, [0, 0, 1]));
         const W = canvas.clientWidth, H = canvas.clientHeight;
         return (x0, y0, z0) => {
           const w = vp[3] * x0 + vp[7] * y0 + vp[11] * z0 + vp[15];
@@ -1989,7 +1992,7 @@ void main() { o = vtint >= 0.99 ? vec4(0.85, 0.35, 0.08, 1.0) : vec4(edge.rgb, 1
         };
       },
       project(p) {
-        const eye = eyePos(), vp = mat.mul(mat.perspective(0.9, canvas.clientWidth / canvas.clientHeight, 0.1, 4000), mat.lookAt(eye, cam.target, [0, 0, 1]));
+        const eye = eyePos(), vp = mat.mul(mat.perspective(0.9, canvas.clientWidth / canvas.clientHeight, 0.1, farClip), mat.lookAt(eye, cam.target, [0, 0, 1]));
         const x = vp[0] * p[0] + vp[4] * p[1] + vp[8] * p[2] + vp[12], y = vp[1] * p[0] + vp[5] * p[1] + vp[9] * p[2] + vp[13], w = vp[3] * p[0] + vp[7] * p[1] + vp[11] * p[2] + vp[15];
         return { x: (x / w * 0.5 + 0.5) * canvas.clientWidth, y: (0.5 - y / w * 0.5) * canvas.clientHeight };
       },

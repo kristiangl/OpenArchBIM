@@ -267,6 +267,7 @@ const COMMANDS = {
   "m-fillpatterns": () => openPatterns("fill"),
   "v-template": () => Templates.manage(),
   "v-shortcuts": () => Shortcuts.open(),
+  "v-camera": () => startCamera(),
   "v-dup": () => duplicateView(),
   "v-floorplan": () => newPlanDialog("floor_plan"),
   "v-ceilingplan": () => newPlanDialog("ceiling_plan"),
@@ -1470,6 +1471,7 @@ async function refreshView(force) {
       app.sceneGraphics = scene.graphics || {};
       app.vp.setMeshes(scene.meshes, app.selection, scene.patterns || {});
       SectionBoxUI.set(scene.section_box);
+      app.vp.setFarClip?.(scene.far_clip ?? null);
       draw3DEdit();
       app.sceneIds = new Set(scene.meshes.map((m) => m.id).filter((i) => typeof i === "number"));
       loadAppearances(app.vp, scene.appearances || {});
@@ -2825,6 +2827,20 @@ async function purgeUnusedDialog() {
     foot.append(all, none, ok, button("Cancel", close));
   });
 }
+// View > 3D View > Camera: click where the eye stands in a plan, then what it looks at. The view opens at eye
+// height above the plan's level; Properties sets the eye and target heights.
+async function startCamera() {
+  if (!(await ensurePlan("A camera"))) return;
+  Plan.setTool("camera");
+}
+Plan.callbacks.addCamera = async (eye, target) => {
+  const r = await run("add_camera_view", { level_id: curLevelId(), eye, target });
+  if (!r) return;
+  Plan.setTool("select");
+  await refresh();
+  await openView("3d", r.id);
+  setPrompt("Camera view made. Orbit it to look round; Properties sets the eye and target heights.");
+};
 async function breakUpStack(id) {
   const r = await run("break_up_stack", { id });
   if (!r) return;

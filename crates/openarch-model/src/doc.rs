@@ -1349,6 +1349,17 @@ impl Document {
         if nv.section_box.enabled && !v.section_box.enabled && !nv.section_box.has_extent() {
             nv.section_box = SectionBox { rotation_deg: nv.section_box.rotation_deg, ..self.section_box_around_model() };
         }
+        // a camera view: its eye and target set the orbit, and an orbit moves them
+        if let Some(c) = nv.camera.clone() {
+            if nv.camera != v.camera {
+                c.check()?;
+                nv.orbit = Some(c.orbit());
+            } else if nv.orbit != v.orbit {
+                if let Some(o) = nv.orbit {
+                    nv.camera = Some(c.from_orbit(o));
+                }
+            }
+        }
         if nv == v {
             return Ok(());
         }

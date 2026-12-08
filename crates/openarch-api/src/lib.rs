@@ -532,6 +532,11 @@ impl Session {
                 let nid = self.doc.split_wall(id_of(p, "id")?, point_of(p.get("point").ok_or("missing point")?)?, p.get("gap_mm").and_then(|v| v.as_f64()).unwrap_or(0.0))?;
                 Ok(json!({ "id": nid }))
             }
+            // Camera: { level_id, eye: [x, y], target: [x, y] } -> { id } of a new perspective 3D view
+            "add_camera_view" => {
+                let id = self.doc.add_camera_view(id_of(p, "level_id")?, point_of(p.get("eye").ok_or("missing eye")?)?, point_of(p.get("target").ok_or("missing target")?)?)?;
+                Ok(json!({ "id": id }))
+            }
             "default_3d_view" => {
                 use openarch_model::view::ViewKind;
                 if let Some((id, _)) = self.doc.views().into_iter().find(|(_, v)| v.view_kind == ViewKind::ThreeD && v.name == "{3D}") {
@@ -3723,7 +3728,9 @@ impl Session {
         }
         json!({ "revision": d.revision(), "meshes": meshes, "appearances": appearances,
             // the box's corners (mm), for the view to draw it and its grips
-            "section_box": section_box.as_ref().map(|b| json!({ "corners": b.corners(), "min": b.min, "max": b.max, "rotation_deg": b.rotation_deg })), "patterns": patterns, "cad_imports": cad::scene(d, view, shown("Imported Drawings")),
+            "section_box": section_box.as_ref().map(|b| json!({ "corners": b.corners(), "min": b.min, "max": b.max, "rotation_deg": b.rotation_deg })),
+            // a camera view's far clip, metres from the eye
+            "far_clip": view.and_then(|v| d.view(v)).and_then(|v| v.camera.as_ref()).filter(|c| c.far_clip_active).map(|c| c.far_clip_mm / 1000.0), "patterns": patterns, "cad_imports": cad::scene(d, view, shown("Imported Drawings")),
             "model_lines": if shown("Lines") { d.model_lines_3d(|i| hidden.contains(&i)).into_iter().map(|(id, c, pts)| json!({ "id": id, "color": c, "pts": pts })).collect::<Vec<_>>() } else { vec![] }, "visual_style": settings.as_ref().map(|s| s.visual_style),
             // the Graphic Display Options the 3D view draws (shadows and the sun come with `sun`)
             "graphics": settings.as_ref().map(|s| json!({ "showEdges": s.graphic_display.show_edges, "silhouettes": s.graphic_display.silhouettes, "transparency": s.graphic_display.transparency, "background": s.graphic_display.background,

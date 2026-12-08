@@ -402,6 +402,16 @@ pub fn view_props(d: &Document, id: Id, v: &View) -> Value {
             extents.push(num("Section Box Rotation", "section_box.rotation_deg", b.rotation_deg, b.enabled));
         }
         groups.push(group("Extents", extents));
+        // a camera view: where the eye is and what it looks at
+        if let Some(c) = &v.camera {
+            groups.push(group("Camera", vec![
+                num("Eye Elevation", "camera.eye.z", c.eye.z, true),
+                num("Target Elevation", "camera.target.z", c.target.z, true),
+                ro("Projection", if c.perspective { "Perspective" } else { "Orthographic" }),
+                boolean("Far Clip Active", "camera.far_clip_active", c.far_clip_active, true),
+                num("Far Clip Offset", "camera.far_clip_mm", c.far_clip_mm, c.far_clip_active),
+            ]));
+        }
     }
     let mut tpl_opts = vec![("<None>".to_string(), nest("template", Value::Null), v.template.is_none())];
     for (tid, t) in d.view_templates() {

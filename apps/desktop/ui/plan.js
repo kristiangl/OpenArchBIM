@@ -1945,6 +1945,16 @@ const Plan = (() => {
     if (tool === "dimension") Dims.drawTool();
     if (tool === "spot") Spots.drawTool();
     if (tool === "section" && draw && hover) Sections.drawPreview(draw.pts[0], hover);
+    if (tool === "camera" && draw && hover) {
+      // the eye, the line of sight and a wedge for the field of view
+      const a = toScreen(draw.pts[0]), b = toScreen(hover);
+      const ang = Math.atan2(b.y - a.y, b.x - a.x), len = Math.hypot(b.x - a.x, b.y - a.y), half = 0.45;
+      ctx.save(); ctx.strokeStyle = "#1565c0"; ctx.lineWidth = 1; ctx.setLineDash([6, 4]);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+      ctx.moveTo(a.x, a.y); ctx.lineTo(a.x + Math.cos(ang - half) * len, a.y + Math.sin(ang - half) * len);
+      ctx.moveTo(a.x, a.y); ctx.lineTo(a.x + Math.cos(ang + half) * len, a.y + Math.sin(ang + half) * len); ctx.stroke();
+      ctx.setLineDash([]); ctx.beginPath(); ctx.arc(a.x, a.y, 5, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+    }
 
     // temporary dimensions: of the selected element, and of the door or window being placed
     if (tool === "select" && tdims.length && !band && !dragging) drawTempDims(tdims, true);
@@ -2033,6 +2043,7 @@ const Plan = (() => {
     if (tool === "secsplit") return Sections.splitPrompt();
     if (tool === "roofedge") return "Pick the roof edges the fascia or gutter runs along; picking one again takes it off. Esc finishes.";
     if (tool === "callout") return draw ? "Click the opposite corner of the callout. It makes a view of what is inside the box. Esc cancels." : "Callout: click one corner of the box to call out.";
+    if (tool === "camera") return draw ? "Click the point the camera looks at. Esc cancels." : "Camera: click where the eye stands.";
     if (tool === "section") return draw ? "Click the end of the section line. Shift keeps to 45 degrees. The view looks to the left of the direction you draw; flip it after. Esc cancels." : "Click the start of the section line.";
     if (tool === "elevation") return "Click to place the elevation marker. Space turns it 90 degrees. Tick the pointers you want views for in the options bar. Esc to stop.";
     if (tool === "legendcomp") return "Click where the component goes: a strip's left end, a symbol's centre. Esc finishes.";
@@ -2707,6 +2718,9 @@ const Plan = (() => {
     } else if (tool === "callout") {
       if (!draw) draw = { pts: [p] };
       else if (Math.abs(draw.pts[0].x - p.x) >= 50 && Math.abs(draw.pts[0].y - p.y) >= 50) { const a = draw.pts[0]; draw = null; const r3 = (v) => Math.round(v * 1000) / 1000; cb.addCallout([r3(a.x), r3(a.y)], [r3(p.x), r3(p.y)]); return; }
+    } else if (tool === "camera") {
+      if (!draw) draw = { pts: [p] };
+      else if (dist(draw.pts[0], p) > 100) { const a = draw.pts[0]; draw = null; cb.addCamera?.([Math.round(a.x), Math.round(a.y)], [Math.round(p.x), Math.round(p.y)]); return; }
     } else if (tool === "section") {
       if (!draw) draw = { pts: [p] };
       else if (dist(draw.pts[0], p) > 100) { const a = draw.pts[0]; draw = null; cb.addSection([Math.round(a.x * 1000) / 1000, Math.round(a.y * 1000) / 1000], [Math.round(p.x * 1000) / 1000, Math.round(p.y * 1000) / 1000]); return; }
