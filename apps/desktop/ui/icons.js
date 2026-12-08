@@ -166,6 +166,7 @@ const ICONS = {
   options: '<path d="M4 12h5"/><path d="M9 12l4-5h6M9 12l4 5h6"/><circle class="af" cx="19" cy="7" r="1.6"/><circle cx="19" cy="17" r="1.6"/>',
   addSet: '<rect x="3" y="5" width="9" height="9" rx="1"/><path d="M14 9h4l3 3-3 3h-4"/><path class="af" d="M7.5 7.5v4M5.5 9.5h4"/>',
   pickEdit: '<path d="M5 4l6 15 2-6 6-2z"/><path class="af" d="M15 16l4 4"/>',
+  keyboard: '<rect x="2.5" y="6.5" width="19" height="11" rx="1.5"/><path class="af" d="M6 10h1M9.5 10h1M13 10h1M16.5 10h1M7 14h10"/>',
   warnings: '<path d="M12 3.5L21.5 20h-19z"/><path class="af" d="M12 9.5v5"/><circle cx="12" cy="17.2" r="0.6"/>',
   phases: '<circle cx="5" cy="12" r="2.5"/><circle class="af" cx="12" cy="12" r="2.5"/><circle cx="19" cy="12" r="2.5"/><path d="M7.5 12h2M14.5 12h2"/>',
   revisions: '<path d="M5 18a3 3 0 0 1 .5-5.9A4 4 0 0 1 13 9.5a3.5 3.5 0 0 1 6 3 2.8 2.8 0 0 1 0 5.5z"/><path class="af" d="M12 11l3 5H9z"/>',
@@ -346,7 +347,7 @@ const ICON_ALIAS = {
   // view
   "v-plan": "planView", "v-floorplan": "planView", "v-ceilingplan": "ceilingPlan", "v-3d": "view3d", "v-section": "section", "v-callout": "callout", "v-elev": "elevation",
   "v-draft": "drafting", "v-legend": "legend", "v-sched": "schedule", "v-sched-qty": "schedule", "v-sched-mto": "schedule", "v-sched-sheets": "sheet", "v-sched-views": "schedule", "v-sheet": "sheet", "v-dup": "dupView", "v-vg": "visibility",
-  "v-filters": "filters", "v-template": "template",
+  "v-filters": "filters", "v-template": "template", "v-shortcuts": "keyboard",
   // manage
   "m-materials": "materials", "m-units": "units", "m-params": "params", "m-globals": "params", "m-shared": "shared", "m-styles": "styles", "m-phases": "phases", "m-options": "options", "m-addset": "addSet", "m-pickedit": "pickEdit", "m-warnings": "warnings", "m-purge": "delete",
   "m-revisions": "revisions", "m-snaps": "snaps", "m-linestyles": "lineStyles", "m-lineweights": "lineWeights", "m-linepatterns": "linePatterns", "m-fillpatterns": "fillPatterns",

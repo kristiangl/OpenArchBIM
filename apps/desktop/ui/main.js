@@ -266,6 +266,7 @@ const COMMANDS = {
   "m-linepatterns": () => openPatterns("line"),
   "m-fillpatterns": () => openPatterns("fill"),
   "v-template": () => Templates.manage(),
+  "v-shortcuts": () => Shortcuts.open(),
   "v-dup": () => duplicateView(),
   "v-floorplan": () => newPlanDialog("floor_plan"),
   "v-ceilingplan": () => newPlanDialog("ceiling_plan"),
@@ -3595,7 +3596,6 @@ function shortcutCommand(projectId) {
   const f = id && commandInDoc(app.doc, id);
   return f ? () => f() : null;
 }
-let keyBuf = "", keyTimer = null;
 // a temporary snap override for the next pick, typed (SE, SM ...) or from the right-click menu
 function snapOverride(code) {
   Snap.setOverride(code);
@@ -3644,18 +3644,12 @@ document.addEventListener("keydown", (e) => {
   if (app.view.kind === "plan" && Plan.key(e)) { e.preventDefault(); return; }
   if (app.view.kind === "3d" && e.key === "Escape" && app.selection.length) { app.selection = []; app.vp?.setSelection([]); Plan.setSelection([]); renderProperties(); updateRibbonContext(); refreshGrips3D(); return; }
   if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); deleteSelection(); return; }
-  // Two letter shortcuts
-  if (/^[a-z]$/i.test(e.key) && !mod) {
-    keyBuf = (keyBuf + e.key.toUpperCase()).slice(-2);
-    clearTimeout(keyTimer);
-    keyTimer = setTimeout(() => (keyBuf = ""), 900);
-    const map = { GR: "grid", LL: "level", WA: "wall", CS: "create-similar", DE: "del", DR: "door", WN: "window", MV: "mv", CO: "cp", RO: "ro", MM: "mi", OF: "of", TR: "tr", AL: "al", ME: "me", PN: "pin", UP: "unpin", HH: "temp-hide-el", HI: "temp-iso-el", HC: "temp-hide-cat", IC: "temp-iso-cat", HR: "temp-reset", EH: "hide-el", VH: "hide-cat", RH: "reveal" };
-    const run = shortcutCommand(map[keyBuf]);
-    if (run) { run(); keyBuf = ""; }
-    else if (app.view.kind === "plan" && Snap.isOverride(keyBuf) && (["wall", "sketch"].includes(Plan.tool) || Plan.isEditTool())) {
-      snapOverride(keyBuf);
-      keyBuf = "";
-    }
+  // keyboard shortcuts (shortcuts.js), then snap overrides while drawing
+  if (/^[a-z0-9]$/i.test(e.key) && !mod) {
+    // the key is the shortcut's, not the dialog's a shortcut may open
+    e.preventDefault();
+    const last = Shortcuts.key(e.key, (cmd) => { const run = shortcutCommand(cmd); if (run) run(); return !!run; });
+    if (last && app.view.kind === "plan" && Snap.isOverride(last) && (["wall", "sketch"].includes(Plan.tool) || Plan.isEditTool())) snapOverride(last);
   }
 });
 

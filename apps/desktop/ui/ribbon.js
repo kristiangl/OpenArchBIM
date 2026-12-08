@@ -164,6 +164,8 @@ const RIBBON = {
       { id: "v-template", label: "View Templates", big: true } ] },
     { label: "Export", items: [
       { id: "export", label: "Export", big: true } ] },
+    { label: "User Interface", items: [
+      { id: "v-shortcuts", label: "Keyboard Shortcuts", big: true } ] },
   ],
   Manage: [
     { label: "Settings", items: [

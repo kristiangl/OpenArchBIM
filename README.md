@@ -119,6 +119,8 @@ Stacked walls: pick a Stacked Wall type in the wall tool's Type Selector and dra
 
 Purge Unused: Manage > Purge Unused lists the families, types, materials, patterns, groups, view templates and filters nothing in the project uses, all ticked. OK removes the ticked ones in one undo step. Removing a type can leave something only it used unused in turn, so running it again may find more. Each kind of wall, floor, roof and other system type always keeps at least one type.
 
+Keyboard shortcuts: View > Keyboard Shortcuts (KS) lists every ribbon command with its shortcuts, one to five letters or digits typed in a row (WA for Wall, BX for Selection Box). Change them, export them to a file to share an office set, or import one. They are kept per user on this computer, not in the project.
+
 Rooms: Architecture > Room places a room with a click inside an enclosed area; its Modify tab panels turn Tag on Placement on or off, place rooms in every enclosed area, open Area and Volume Computations, and pick an unplaced room to place instead of a new one. Delete in a view leaves a room in the project, unplaced; Delete Row in a room schedule removes it. A room schedule's Embedded Schedule tab lists one category's elements under each room.
 
 Tags: Annotate > Tag by Category tags the door or window you click, Tag All tags every untagged door, window or room in the view, and Place Door and Place Window tag as they place (Tag on Placement on their Modify tab). Spacebar turns a selected tag between horizontal and vertical. A tag follows its door or window when it moves.
