@@ -1516,6 +1516,15 @@ const Plan = (() => {
         ctx.setLineDash([]);
       }
     }
+    // wall sweeps the cut plane passes through, outlined over the wall's face
+    for (const wl of data.walls) {
+      if (!wl.sweeps || !wl.sweeps.length) continue;
+      const st = wl.style;
+      tag({ cat: "Walls", sub: "Wall Sweeps", kind: "cut" });
+      ctx.lineJoin = "miter"; ctx.setLineDash([]);
+      ctx.fillStyle = bg; ctx.strokeStyle = colour(st, st.line.color); ctx.lineWidth = Math.max(1, lw(st) * 0.6);
+      for (const q of wl.sweeps) { polyPath(q); ctx.fill(); ctx.stroke(); }
+    }
     // curtain walls: where the plane cuts them, each mullion filled and outlined and each panel its glass (at fine
     // detail its glazing unit), the transoms below thin; at coarse detail the line of the glass
     for (const c of [...(data.curtains || [])].sort((a, b) => order[a.display] - order[b.display])) {

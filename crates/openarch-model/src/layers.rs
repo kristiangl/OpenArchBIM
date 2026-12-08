@@ -733,7 +733,21 @@ impl Document {
             Some(z) => blocked.iter().map(|g| self.gap_closure(wall, w, *g, z)).collect(),
             None => vec![],
         };
-        plan_layers(w, &t, self.wall_extents(w), wl, &blocked, &closures)
+        let layers = plan_layers(w, &t, self.wall_extents(w), wl, &blocked, &closures);
+        // a reveal running through this height takes its groove out of the layers on its face
+        let grooves: Vec<Ring> = match cut_z {
+            Some(z) if t.sweeps.iter().any(|s| s.kind == crate::wallsweep::SweepKind::Reveal) => {
+                self.wall_reveal_strips(wall, w).into_iter().filter(|(z0, z1, _)| *z0 < z && z < *z1).map(|(_, _, r)| r).collect()
+            }
+            _ => vec![],
+        };
+        if grooves.is_empty() {
+            return layers;
+        }
+        layers.into_iter().map(|mut l| {
+            l.shapes = subtract_shapes(&l.shapes, &grooves);
+            l
+        }).collect()
     }
 
     /// How the layers close at the gap `g` cut at height `z`: from the door or window that makes it (its Wall

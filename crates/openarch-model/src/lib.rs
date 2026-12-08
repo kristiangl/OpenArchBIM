@@ -95,6 +95,7 @@ pub mod viewtemplate;
 pub mod viewmarker;
 pub mod wallpath;
 pub mod wallprofile;
+pub mod wallsweep;
 
 pub use doc::{Document, JoinChange, Tx};
 pub use element::*;

@@ -241,6 +241,12 @@ impl Document {
                 if !(n.sample_height_mm.is_finite() && n.sample_height_mm >= 100.0) {
                     return Err("the sample height must be at least 100 mm".into());
                 }
+                for sw in &n.sweeps {
+                    sw.check()?;
+                    if let Some(pid) = sw.profile {
+                        self.profile_type_rings(pid)?;
+                    }
+                }
                 let mut n = n;
                 // a curtain type's one layer follows its glazing zone
                 if let Some(c) = &n.curtain {

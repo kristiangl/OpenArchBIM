@@ -134,6 +134,98 @@ async function openTypeProperties(typeId, { onType = null, onClose = null } = {}
   }, { wide: false });
 }
 
+// ---- Wall Sweeps and Reveals ---------------------------------------------------------
+// The type's sweeps (or reveals) as rows: a profile (or a plain rectangle of the given size), where it runs on the
+// wall and how it meets inserts. `list` holds both kinds and is edited in place when OK is pressed.
+function openSweeps(kind, list, profiles, shade) {
+  const rows = list.filter((s) => (s.kind || "sweep") === kind).map((s) => JSON.parse(JSON.stringify(s)));
+  const blank = () => ({ kind, profile: null, size_mm: kind === "sweep" ? [20, 100] : [10, 20], material: null, distance_mm: 0, from: "base", side: "exterior", offset_mm: 0, flip: false, setback_mm: 0, cuts_wall: false, cuttable: true });
+  let sel = rows.length ? 0 : -1;
+  openModal(kind === "sweep" ? "Wall Sweeps" : "Reveals", (body, foot, close) => {
+    const table = document.createElement("table");
+    table.className = "asm-layers";
+    table.id = "sweep-table";
+    const msg = document.createElement("div");
+    msg.className = "modal-msg";
+    const num = (r, get, set, id) => {
+      const i = document.createElement("input");
+      i.type = "number"; i.step = "any"; i.value = get(r); i.className = "thk";
+      if (id) i.dataset.f = id;
+      i.onchange = () => { const v = parseFloat(i.value); if (Number.isFinite(v)) set(r, v); };
+      return i;
+    };
+    const choose = (value, choices, set, id) => {
+      const s = document.createElement("select");
+      s.style.minWidth = id === "profile" ? "160px" : "80px";
+      if (id) s.dataset.f = id;
+      for (const [v, n] of choices) s.add(new Option(n, v, false, String(value) === String(v)));
+      s.onchange = () => set(s.value);
+      return s;
+    };
+    const tick = (on, set, id) => {
+      const c = document.createElement("input");
+      c.type = "checkbox"; c.checked = !!on;
+      if (id) c.dataset.f = id;
+      c.onchange = () => set(c.checked);
+      return c;
+    };
+    const render = () => {
+      table.replaceChildren();
+      const hr = table.insertRow();
+      hr.className = "head";
+      const heads = ["", "Profile", "Width", "Height"].concat(kind === "sweep" ? ["Material"] : [], ["Distance", "From", "Side", "Offset", "Flip", "Setback"], kind === "sweep" ? ["Cuts Wall", "Cuttable"] : []);
+      for (const h of heads) { const c = document.createElement("th"); c.textContent = h; hr.append(c); }
+      rows.forEach((r, i) => {
+        const tr = table.insertRow();
+        tr.className = i === sel ? "sel" : "";
+        tr.onclick = () => { if (sel !== i) { sel = i; table.querySelectorAll("tr").forEach((x, k) => x.classList.toggle("sel", k - 1 === i)); } };
+        const n = tr.insertCell(); n.textContent = String(i + 1); n.className = "n";
+        tr.insertCell().append(choose(r.profile ?? "", [["", "Default (rectangle)"], ...profiles.map((p) => [p.id, p.name])], (v) => { r.profile = v === "" ? null : Number(v); render(); }, "profile"));
+        const w = num(r, (o) => o.size_mm[0], (o, v) => { o.size_mm[0] = v; }, "width"), h = num(r, (o) => o.size_mm[1], (o, v) => { o.size_mm[1] = v; }, "height");
+        w.disabled = h.disabled = r.profile != null;
+        tr.insertCell().append(w); tr.insertCell().append(h);
+        if (kind === "sweep") {
+          const shown = r.material || "<By Face>";
+          tr.insertCell().append(pickerField(shown, async () => {
+            const name = await pickMaterial(shown, ["<By Face>"]);
+            if (name == null) return;
+            r.material = name === "<By Face>" ? null : name;
+            render();
+          }, { swatch: r.material ? shade(r.material) : null }));
+        }
+        tr.insertCell().append(num(r, (o) => o.distance_mm, (o, v) => { o.distance_mm = v; }, "distance"));
+        tr.insertCell().append(choose(r.from, [["base", "Base"], ["top", "Top"]], (v) => { r.from = v; }, "from"));
+        tr.insertCell().append(choose(r.side, [["exterior", "Exterior"], ["interior", "Interior"]], (v) => { r.side = v; }, "side"));
+        tr.insertCell().append(num(r, (o) => o.offset_mm, (o, v) => { o.offset_mm = v; }, "offset"));
+        tr.insertCell().append(tick(r.flip, (v) => { r.flip = v; }, "flip"));
+        tr.insertCell().append(num(r, (o) => o.setback_mm, (o, v) => { o.setback_mm = v; }, "setback"));
+        if (kind === "sweep") {
+          tr.insertCell().append(tick(r.cuts_wall, (v) => { r.cuts_wall = v; }, "cuts_wall"));
+          tr.insertCell().append(tick(r.cuttable, (v) => { r.cuttable = v; }, "cuttable"));
+        }
+      });
+    };
+    const btns = document.createElement("div");
+    btns.className = "asm-btns";
+    const add = button("Add", () => { rows.splice(sel + 1, 0, blank()); sel++; render(); });
+    const dup = button("Duplicate", () => { if (rows[sel]) { rows.splice(sel + 1, 0, JSON.parse(JSON.stringify(rows[sel]))); sel++; render(); } });
+    const del = button("Delete", () => { if (rows[sel]) { rows.splice(sel, 1); sel = Math.min(sel, rows.length - 1); render(); } });
+    add.id = "sweep-add"; dup.id = "sweep-duplicate"; del.id = "sweep-delete";
+    btns.append(add, dup, del);
+    body.append(table, btns, msg);
+    render();
+    const ok = button("OK", () => {
+      const bad = rows.find((r) => r.profile == null && !(r.size_mm[0] >= 1 && r.size_mm[1] >= 1));
+      if (bad) { msg.textContent = "A sweep or reveal is at least 1 mm each way"; return; }
+      const others = list.filter((s) => (s.kind || "sweep") !== kind);
+      list.splice(0, list.length, ...others, ...rows);
+      close();
+    }, true);
+    ok.id = "sweep-ok";
+    foot.append(ok, button("Cancel", close));
+  }, { wide: true });
+}
+
 // ---- Edit Assembly -----------------------------------------------------------------
 // a layer's function, and the join priority it gives unless the layer sets its own (a membrane has none)
 const LAYER_FUNCTIONS = [
@@ -158,6 +250,9 @@ async function openEditAssembly(t, onOk) {
     if (i === (firstCore < 0 ? t.layers.length - 1 : lastCore)) rows.push({ b: "bottom" });
   });
   const opts = { wrap_ends: t.wall ? t.wall.wrap_ends : "none", wrap_inserts: t.wall ? t.wall.wrap_inserts : "none", sample_height_mm: t.wall ? t.wall.sample_height_mm : 6000 };
+  // the type's sweeps and reveals, edited in their own dialogs and saved with the rest on OK
+  const sweeps = JSON.parse(JSON.stringify((t.wall && t.wall.sweeps) || []));
+  const profiles = (t.wall && t.wall.profiles) || [];
   let selRow = rows.findIndex((r) => r.l);
   let info = null, previewOn = false, previewView = wall ? "plan" : "section";
   const layers = () => {
@@ -235,6 +330,12 @@ async function openEditAssembly(t, onOk) {
       vert.className = "asm-box";
       vert.innerHTML = "<legend>Modify Vertical Structure (Section Preview only)</legend>";
       for (const n of ["Modify", "Merge Regions", "Sweeps", "Assign Layers", "Split Region", "Reveals"]) {
+        if (n === "Sweeps" || n === "Reveals") {
+          const b = button(n, () => openSweeps(n === "Sweeps" ? "sweep" : "reveal", sweeps, profiles, shade));
+          b.id = n === "Sweeps" ? "asm-sweeps" : "asm-reveals";
+          vert.append(b);
+          continue;
+        }
         const b = button(n, () => {});
         b.disabled = true;
         b.title = "Vertically compound walls are not available yet";
@@ -443,7 +544,7 @@ async function openEditAssembly(t, onOk) {
     const ok = async () => {
       if (info && info.error) { msg.textContent = info.error; return; }
       const patch = { layers: layers() };
-      if (wall) Object.assign(patch, { wrap_ends: opts.wrap_ends, wrap_inserts: opts.wrap_inserts, sample_height_mm: opts.sample_height_mm });
+      if (wall) Object.assign(patch, { wrap_ends: opts.wrap_ends, wrap_inserts: opts.wrap_inserts, sample_height_mm: opts.sample_height_mm, sweeps });
       close();
       await onOk(patch);
     };

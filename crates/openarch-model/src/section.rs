@@ -1068,6 +1068,7 @@ impl Document {
                     out.push(ElevItem { id, category: "Walls", depth, polys: vec![rect(cut.u0, cut.u1, z0, z1)], fill, cut: true, material: material.map(str::to_string), holes, ..Default::default() });
                 }
             };
+            let first_item = out.len();
             if let Some(wlay) = layer_geo.get(&id) {
                 for (k, layer) in wlay.layers.iter().enumerate().filter(|(_, l)| !l.is_void && l.thickness > 0.0) {
                     for shape in &layer.shapes {
@@ -1082,6 +1083,21 @@ impl Document {
                 push_cuts(&mut out, &[p.as_slice()], None, [200, 200, 200], -1.0);
                 if far_wanted {
                     self.far_outline(sl, &[p.as_slice()], id, "Walls", z0, z1, far_lines);
+                }
+            }
+            // reveals: a notch out of each layer the groove runs through
+            for (r0, r1, strip) in self.wall_reveal_strips(id, w) {
+                for cut in sl.cuts(&[strip.as_slice()], sl.plane + PLANE_EPS) {
+                    for it in &mut out[first_item..] {
+                        let Some(poly) = it.polys.first() else { continue };
+                        let (umin, umax) = poly.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p[0]), b.max(p[0])));
+                        let (zmin, zmax) = poly.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p[1]), b.max(p[1])));
+                        let (u0, u1) = (cut.u0.min(cut.u1).max(umin), cut.u0.max(cut.u1).min(umax));
+                        let (h0, h1) = (r0.max(zmin), r1.min(zmax));
+                        if u1 - u0 > 0.1 && h1 - h0 > 0.1 {
+                            it.holes.push(rect(u0, u1, h0, h1));
+                        }
+                    }
                 }
             }
         }
@@ -1157,6 +1173,21 @@ impl Document {
                 continue;
             }
             for mut it in self.railing_view_items(id, r, &|p| sl.u(p), &|p| sl.d(p), 0.0, 0.0, Some(sl.plane + PLANE_EPS), detail) {
+                it.polys = it.polys.iter().map(|p| sl.clip_width(p)).filter(|p| p.len() >= 3).collect();
+                if !it.polys.is_empty() { out.push(it); }
+            }
+        }
+        // ---- wall sweeps: cut where the plane crosses them
+        let outlines = self.wall_outlines();
+        for &id in outlines.keys() {
+            if hidden(id) {
+                continue;
+            }
+            let pieces = self.wall_sweep_pieces(id, outlines.get(&id));
+            if pieces.is_empty() {
+                continue;
+            }
+            for mut it in self.sweep_view_items(id, &pieces, &|p| sl.u(p), &|p| sl.d(p), 0.0, 0.0, Some(sl.plane + PLANE_EPS)) {
                 it.polys = it.polys.iter().map(|p| sl.clip_width(p)).filter(|p| p.len() >= 3).collect();
                 if !it.polys.is_empty() { out.push(it); }
             }

@@ -1933,6 +1933,24 @@ impl Document {
                 items.push(it);
             }
         }
+        // wall sweeps and their ends as seen
+        let sweep_outlines = self.wall_outlines();
+        for &id in sweep_outlines.keys() {
+            if hidden(id) {
+                continue;
+            }
+            let pieces = self.wall_sweep_pieces(id, sweep_outlines.get(&id));
+            if pieces.is_empty() {
+                continue;
+            }
+            for mut it in self.sweep_view_items(id, &pieces, &u_of, &d_of, near, far, None) {
+                if let Some(slc) = &sl {
+                    it.polys = it.polys.iter().map(|p| slc.clip_width(p)).filter(|p| p.len() >= 3).collect();
+                    if it.polys.is_empty() && it.lines.is_empty() { continue; }
+                }
+                items.push(it);
+            }
+        }
         // ceilings seen edge on, as floors are (a basic ceiling, with no thickness, as a thin band)
         for (id, c) in self.ceilings() {
             if hidden(id) {

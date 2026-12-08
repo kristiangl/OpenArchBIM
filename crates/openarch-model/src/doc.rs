@@ -240,7 +240,7 @@ impl Document {
                 ("Plastered Brick 90", vec![layer("Hard Plaster", 10.0, F1, false), layer("Face Brick", 90.0, St, true), layer("Hard Plaster", 10.0, F2, false)]),
                 ("Rendered Brick 90", vec![layer("Render", 12.0, F1, false), layer("Face Brick", 90.0, St, true)]),
             ] {
-                tx.add(Element::WallType(WallType { name: name.into(), layers, wrap_ends: Wrap::None, wrap_inserts: Wrap::None, coarse_fill: default_coarse_fill(), function: WallFunction::default(), info: TypeInfo::default(), sample_height_mm: 6000.0, curtain: None }));
+                tx.add(Element::WallType(WallType { name: name.into(), layers, wrap_ends: Wrap::None, wrap_inserts: Wrap::None, coarse_fill: default_coarse_fill(), function: WallFunction::default(), info: TypeInfo::default(), sample_height_mm: 6000.0, curtain: None, sweeps: vec![] }));
             }
             for (name, layers) in [
                 ("Concrete Slab 200", vec![floor_layer("Concrete", 200.0, St)]),
@@ -1805,6 +1805,7 @@ impl Document {
                     info: TypeInfo::default(),
                     sample_height_mm: 6000.0,
                     curtain: Some(spec),
+                    sweeps: vec![],
                 }));
             }
             Ok(())

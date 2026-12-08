@@ -3071,8 +3071,15 @@ impl Session {
                         v
                     };
                     let extents = d.wall_extents(w);
+                    // the wall's sweeps where the cut plane passes through them
+                    let sweeps: Vec<Vec<Value>> = if display == "cut" {
+                        d.wall_sweep_pieces(id, outlines.get(&id)).iter().flat_map(|pc| openarch_model::wallsweep::sweep_plan_cut(pc, range.cut)).map(|q| q.iter().map(pt).collect()).collect()
+                    } else {
+                        vec![]
+                    };
                     walls.push(json!({
                         "layered": is_layered,
+                        "sweeps": sweeps,
                         "id": id,
                         "corners": poly.iter().map(pt).collect::<Vec<_>>(),
                         "curve": w.curve,
@@ -3489,6 +3496,22 @@ impl Session {
                 }
                 continue;
             }
+            // wall sweeps and their materials, as solids along the wall's faces
+            if let Element::Wall(_) = e {
+                if shown("Walls") {
+                    // a reveal is a groove cut out of the layers, not a solid
+                    for pc in d.wall_sweep_pieces(id, outlines.get(&id)).into_iter().filter(|pc| pc.kind == openarch_model::wallsweep::SweepKind::Sweep) {
+                        let verts = openarch_model::wallsweep::sweep_mesh(&pc);
+                        if verts.is_empty() {
+                            continue;
+                        }
+                        match pc.material.as_deref().and_then(|n| d.material(n)) {
+                            Some(m) => meshes.push(json!({ "id": id, "kind": "Wall", "material": m.name, "color": m.graphics.shading_color, "verts": verts })),
+                            None => meshes.push(json!({ "id": id, "kind": "Wall", "verts": verts })),
+                        }
+                    }
+                }
+            }
             if let (Element::Wall(w), Some(wl)) = (e, layered.get(&id)) {
                 // layered walls draw one mesh per layer in the material's shading colour
                 if shown("Walls") {
@@ -3870,6 +3893,7 @@ impl Session {
                 function: WallFunction::default(),
                 info: TypeInfo::default(),
                 sample_height_mm: 6000.0,
+                sweeps: vec![],
             };
             let (len, opening) = (1800.0, (600.0, 1200.0));
             let pt = |q: &Point| [q.x, q.y];

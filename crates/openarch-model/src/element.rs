@@ -283,6 +283,9 @@ pub struct WallType {
     /// A curtain wall type: its grids, panels and mullions (the one layer then stands for its glazing zone).
     #[serde(default)]
     pub curtain: Option<crate::curtain::CurtainSpec>,
+    /// Sweeps and reveals run along every wall of the type (wallsweep.rs).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sweeps: Vec<crate::wallsweep::WallSweepDef>,
 }
 
 fn default_sample_height() -> f64 {

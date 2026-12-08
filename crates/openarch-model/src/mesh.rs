@@ -187,6 +187,14 @@ pub fn wall_layer_meshes(doc: &Document, id: u64, w: &Wall, wl: &WallLayers) -> 
         return out;
     }
     let mut zs = vec![z0, z1];
+    // a reveal's groove is its own band
+    for (a, b, _) in doc.wall_reveal_strips(id, w) {
+        for z in [a, b] {
+            if z > z0 + 1.0 && z < z1 - 1.0 {
+                zs.push(z);
+            }
+        }
+    }
     for op in doc.wall_openings(id) {
         for z in [op.z0, op.z1] {
             if z > z0 + 1.0 && z < z1 - 1.0 {
@@ -582,6 +590,10 @@ fn tri_facing(out: &mut Vec<f32>, a: [f64; 3], b: [f64; 3], c: [f64; 3], n: [f64
     } else {
         tri(out, a, c, b, n);
     }
+}
+
+pub(crate) fn tri_facing_pub(out: &mut Vec<f32>, a: [f64; 3], b: [f64; 3], c: [f64; 3], n: [f64; 3]) {
+    tri_facing(out, a, b, c, n)
 }
 
 /// The roof as a shell (the whole type's thickness).

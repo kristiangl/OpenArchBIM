@@ -21,7 +21,7 @@ A free, open-source building information modelling (BIM) application for archite
 
 Modelling
 - Levels and grids, with datum alignment locks and a project base point and survey point
-- Layered walls with wall types, mitred and butted joins and join cleanup, plus curved walls, split walls and curtain walls (grids, panels, mullions, doors)
+- Layered walls with wall types, mitred and butted joins and join cleanup, wall sweeps and reveals (skirtings, dado rails, grooves) set on the wall type, plus curved walls, split walls and curtain walls (grids, panels, mullions, doors)
 - Floors, roofs and ceilings drawn from sketch boundaries, with slopes, slope arrows and shape editing
 - Stairs with runs and automatic landings, ramps, and railings
 - Doors and windows from loadable families, with tags and mark numbering
@@ -101,11 +101,13 @@ then open http://127.0.0.1:8765. Windows previews use the Explorer file picker; 
 
 Selecting a section line shows its view properties. Edit Type selects a Section Tag; Marker Type Properties edits or duplicates its head and tail symbol choices. Elevation view types similarly select an Elevation Mark. Section end grips lengthen or shorten along the current cut plane, with a perpendicular range box throughout the drag; Align and Rotate can change its angle. New projects include separate Section Head and Section Tail families, anchored where their reference planes cross. The editable source families are in `crates/openarch-model/families`. Existing project families keep their saved artwork and type choices.
 
-Project files change format as features are added (format 35 at the time of writing). Older projects are upgraded on opening, but earlier app builds cannot open files saved by newer ones. File compatibility will settle before the first alpha.
+Project files change format as features are added (format 36 at the time of writing). Older projects are upgraded on opening, but earlier app builds cannot open files saved by newer ones. File compatibility will settle before the first alpha.
 
 For a key schedule, choose Schedule keys in New Schedule, select a category and name the key selector. Add instance fields or use Add Parameter for a project/shared parameter. Insert Data Row creates a key; edit its values, then assign it to elements in Properties or an ordinary schedule. Set the selector to (none) to unlock the values while keeping them.
 
 Callouts: View > Callout draws a box in a plan, section or elevation, which makes a view of what is inside it at about five times the scale (1:100 gives 1:20). The callout view is listed with its parent's kind of view in the Project Browser. Double-click the head to open it, drag the corner grips to change what it takes in, or drag the callout view's crop region, which moves the box. Deleting the callout or its view deletes both; deleting the parent view deletes its callouts.
+
+Wall sweeps and reveals: Edit Type > Structure Edit... > Sweeps (or Reveals). Each row is a profile (a Profiles family type, or a plain rectangle of the width and height given), its distance from the base or top, the side it runs on, and an offset out from the face. Sweeps run the length of straight walls, mitre at corners and stop at doors and windows unless Cuttable is off. Reveals cut a groove out of the wall layers. Both show in plan where the cut plane passes through them, in sections and elevations, and in 3D. Curved walls do not take sweeps yet.
 
 Rooms: Architecture > Room places a room with a click inside an enclosed area; its Modify tab panels turn Tag on Placement on or off, place rooms in every enclosed area, open Area and Volume Computations, and pick an unplaced room to place instead of a new one. Delete in a view leaves a room in the project, unplaced; Delete Row in a room schedule removes it. A room schedule's Embedded Schedule tab lists one category's elements under each room.
 

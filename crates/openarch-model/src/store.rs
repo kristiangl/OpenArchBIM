@@ -31,12 +31,13 @@ use crate::element::{Element, Id};
 /// 34: what the material generator made for parametric materials (the `generated` table), and the version each
 ///     material was made with.
 /// 35: callouts (a new element kind) and the callout a view was made by.
+/// 36: wall sweeps and reveals on wall types.
 ///
 /// Raise this whenever a build starts to store something an earlier build would not know: a new element kind
 /// always (the test `the_element_kinds_match_the_format_version` holds the list), and a new field whose loss would
 /// matter. An earlier build then says the file is from a newer version instead of failing on it or, worse, opening
 /// it and saving it back without the new data.
-const FORMAT_VERSION: i64 = 35;
+const FORMAT_VERSION: i64 = 36;
 
 /// The backups a new project keeps, and the most that can be asked for.
 pub const DEFAULT_BACKUPS: u32 = 5;
@@ -215,7 +216,7 @@ mod tests {
     /// Every element kind the project file can hold, as of FORMAT_VERSION. A kind added to `Element` without this
     /// list (and so the version) being touched fails here: an earlier build could not read such a file and has to
     /// be told it is from a newer version.
-    const KINDS: (i64, &str) = (35, "Level WallType FloorType Wall Floor RoofType Roof View ViewTemplate Family FamilyType FamilyInstance ObjectStyles LineWeights LinePattern FillPattern Material ProjectLocation ElevationMarker Grid GridType AnnotationFamily LevelType Dimension DimensionType Spot SpotType Section ViewType ViewMarkerType DetailLine DetailRegion FilledRegionType TextNote TextNoteType GlobalParam GroupType GroupInstance GroupArray ProjectInfo Sheet Viewport SheetCollection SheetSchedule ProjectParameter Room RoomSeparation RoomTag RoomSettings Revision RevisionSettings RevisionCloud RevisionTag ElementTag CeilingType Ceiling AreaScheme AreaBoundary Area AreaTag ColorFillScheme ColorFillLegend StairType Stair RailingType Railing RampType Ramp ToposolidType Toposolid ContourLabel PropertyLine LineMarking ParkingRow Kerb KerbRamp CadImport ViewFilter StructuralType StructuralColumn Beam BeamSystem Truss PropertyLineTag Phasing DesignOptions LegendComponent AnnotationSymbol ImageItem ModelLine RefPlane WallFoundationType WallFoundation IsolatedFootingType IsolatedFooting SlabEdgeType SlabEdge ModelText KeynoteTable Callout");
+    const KINDS: (i64, &str) = (36, "Level WallType FloorType Wall Floor RoofType Roof View ViewTemplate Family FamilyType FamilyInstance ObjectStyles LineWeights LinePattern FillPattern Material ProjectLocation ElevationMarker Grid GridType AnnotationFamily LevelType Dimension DimensionType Spot SpotType Section ViewType ViewMarkerType DetailLine DetailRegion FilledRegionType TextNote TextNoteType GlobalParam GroupType GroupInstance GroupArray ProjectInfo Sheet Viewport SheetCollection SheetSchedule ProjectParameter Room RoomSeparation RoomTag RoomSettings Revision RevisionSettings RevisionCloud RevisionTag ElementTag CeilingType Ceiling AreaScheme AreaBoundary Area AreaTag ColorFillScheme ColorFillLegend StairType Stair RailingType Railing RampType Ramp ToposolidType Toposolid ContourLabel PropertyLine LineMarking ParkingRow Kerb KerbRamp CadImport ViewFilter StructuralType StructuralColumn Beam BeamSystem Truss PropertyLineTag Phasing DesignOptions LegendComponent AnnotationSymbol ImageItem ModelLine RefPlane WallFoundationType WallFoundation IsolatedFootingType IsolatedFooting SlabEdgeType SlabEdge ModelText KeynoteTable Callout");
 
     #[test]
     fn the_element_kinds_match_the_format_version() {

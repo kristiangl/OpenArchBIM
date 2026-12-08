@@ -709,7 +709,13 @@ pub fn sys_type_props(d: &Document, id: Id) -> Res {
                 &name_of(&t.function),
                 &[("interior", "Interior"), ("exterior", "Exterior"), ("foundation", "Foundation"), ("retaining", "Retaining"), ("soffit", "Soffit"), ("core_shaft", "Core-shaft")],
             ));
-            wall_extra = json!({ "wrap_ends": t.wrap_ends, "wrap_inserts": t.wrap_inserts, "sample_height_mm": t.sample_height_mm });
+            // the profiles a sweep or reveal can take
+            let profiles: Vec<Value> = d
+                .family_types()
+                .into_iter()
+                .filter_map(|(pid, pt)| d.family(pt.family).filter(|f| f.category == openarch_model::family::FamilyCategory::Profiles).map(|f| json!({ "id": pid, "name": format!("{}: {}", f.name, pt.name) })))
+                .collect();
+            wall_extra = json!({ "wrap_ends": t.wrap_ends, "wrap_inserts": t.wrap_inserts, "sample_height_mm": t.sample_height_mm, "sweeps": t.sweeps, "profiles": profiles });
         }
         Some(Element::FloorType(t)) => {
             construction.push(ro("Default Thickness", format!("{}", v.thickness_mm)));
