@@ -286,7 +286,7 @@ fn yes_stroke() -> bool {
 }
 
 /// Convex hull of 2D points (monotone chain), counter-clockwise.
-pub(crate) fn convex_hull_2d(mut pts: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
+pub fn convex_hull_2d(mut pts: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
     pts.sort_by(|a, b| a[0].partial_cmp(&b[0]).unwrap_or(std::cmp::Ordering::Equal).then(a[1].partial_cmp(&b[1]).unwrap_or(std::cmp::Ordering::Equal)));
     pts.dedup_by(|a, b| (a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9);
     if pts.len() < 3 {
@@ -1042,6 +1042,8 @@ impl Document {
             d.prune_callouts()?;
             // joins to an element that has gone go too
             d.prune_geometry_joins()?;
+            // fascias and gutters lose the eaves of a roof that has gone
+            d.prune_roof_sweeps()?;
             // a group whose members have all gone (a detail group's view deleted) goes too
             d.prune_empty_groups()
         })
@@ -1946,6 +1948,21 @@ impl Document {
                 continue;
             }
             for mut it in self.sweep_view_items(id, &pieces, &u_of, &d_of, near, far, None) {
+                if let Some(slc) = &sl {
+                    it.polys = it.polys.iter().map(|p| slc.clip_width(p)).filter(|p| p.len() >= 3).collect();
+                    if it.polys.is_empty() && it.lines.is_empty() { continue; }
+                }
+                items.push(it);
+            }
+        }
+        // fascias and gutters as seen
+        for (id, _) in self.roof_sweeps() {
+            if hidden(id) {
+                continue;
+            }
+            let pieces = self.roof_sweep_pieces(id);
+            let sub = self.roof_sweep(id).and_then(|s| self.roof_sweep_type(s.sweep_type)).map_or("Fascias", |t| if t.kind == crate::roofsweep::RoofSweepKind::Gutter { "Gutters" } else { "Fascias" });
+            for mut it in self.sweep_view_items_as(id, &pieces, &u_of, &d_of, near, far, None, "Roofs", sub) {
                 if let Some(slc) = &sl {
                     it.polys = it.polys.iter().map(|p| slc.clip_width(p)).filter(|p| p.len() >= 3).collect();
                     if it.polys.is_empty() && it.lines.is_empty() { continue; }

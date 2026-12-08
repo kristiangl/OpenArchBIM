@@ -131,6 +131,10 @@ pub struct SweepPiece {
     pub out: Point,
 }
 
+pub(crate) fn cross_at_pub(p: Point, d: Point, a: Point, b: Point) -> Option<f64> {
+    cross_at(p, d, a, b)
+}
+
 /// Where the line `p + d t` crosses the line through `a` and `b`, as `t`; `None` when they run parallel.
 fn cross_at(p: Point, d: Point, a: Point, b: Point) -> Option<f64> {
     let e = Point::new(b.x - a.x, b.y - a.y);
@@ -355,6 +359,11 @@ impl Document {
     /// the view and `d` depth into it.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn sweep_view_items(&self, id: Id, pieces: &[SweepPiece], u: &dyn Fn(Point) -> f64, d: &dyn Fn(Point) -> f64, near: f64, far: f64, cut: Option<f64>) -> Vec<crate::site::ElevItem> {
+        self.sweep_view_items_as(id, pieces, u, d, near, far, cut, "Walls", "Wall Sweeps")
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn sweep_view_items_as(&self, id: Id, pieces: &[SweepPiece], u: &dyn Fn(Point) -> f64, d: &dyn Fn(Point) -> f64, near: f64, far: f64, cut: Option<f64>, category: &'static str, subcat: &str) -> Vec<crate::site::ElevItem> {
         use crate::site::ElevItem;
         let mut out = vec![];
         let fill = |m: &Option<String>| m.as_deref().and_then(|m| self.material(m)).map_or([200, 200, 200], |m| m.graphics.shading_color);
@@ -374,7 +383,7 @@ impl Document {
                     continue;
                 }
                 let lines = vec![[[u0, z0], [u1, z0]], [[u0, z1], [u1, z1]]];
-                out.push(ElevItem { id, category: "Walls", depth: dmin - 0.5, lines, stroke: true, sub: Some("Wall Sweeps".into()), ..Default::default() });
+                out.push(ElevItem { id, category, depth: dmin - 0.5, lines, stroke: true, sub: Some(subcat.into()), ..Default::default() });
             }
         }
         for pc in pieces.iter().filter(|p| p.kind == SweepKind::Sweep) {
@@ -397,7 +406,7 @@ impl Document {
                     }
                 }
                 if !polys.is_empty() {
-                    out.push(ElevItem { id, category: "Walls", depth: -1.0 + 0.0045, polys, fill: fill(&pc.material), cut: true, material: pc.material.clone(), sub: Some("Wall Sweeps".into()), ..Default::default() });
+                    out.push(ElevItem { id, category, depth: -1.0 + 0.0045, polys, fill: fill(&pc.material), cut: true, material: pc.material.clone(), sub: Some(subcat.into()), ..Default::default() });
                 }
                 continue;
             }
@@ -426,7 +435,7 @@ impl Document {
                     }
                 }
             }
-            out.push(ElevItem { id, category: "Walls", depth: dmin - 0.5, polys, lines, fill: fill(&pc.material), stroke: true, material: pc.material.clone(), sub: Some("Wall Sweeps".into()), ..Default::default() });
+            out.push(ElevItem { id, category, depth: dmin - 0.5, polys, lines, fill: fill(&pc.material), stroke: true, material: pc.material.clone(), sub: Some(subcat.into()), ..Default::default() });
         }
         out
     }

@@ -118,6 +118,8 @@ const COMMANDS = {
   wall: async () => { if (await ensurePlan("A wall")) Plan.setTool("wall"); },
   floor: () => startFloorSketch(null),
   roof: () => startRoofSketch(null),
+  "roof-fascia": () => startRoofSweep("fascia"),
+  "roof-gutter": () => startRoofSweep("gutter"),
   "det-line": () => { app.insulationOn = false; startDetailLines(null, "line"); },
   "ref-plane": () => RefPlanes.start(),
   "m-units": () => ProjUnits.open(),
@@ -350,7 +352,8 @@ function editBoundaryTarget() {
   if (app.view.kind !== "plan") return null;
   const info = Plan.selectionInfo();
   for (const [cat, ed] of Object.entries(BOUNDARY_EDITORS)) {
-    if (info[cat] && info[cat].length === 1) { const id = info[cat][0]; return { label: ed.label, run: () => ed.run(id) }; }
+    // fascias and gutters are in Roofs too but have no footprint
+    if (info[cat] && info[cat].length === 1 && Plan.kindOf(info[cat][0]) !== "roofsweep") { const id = info[cat][0]; return { label: ed.label, run: () => ed.run(id) }; }
   }
   return null;
 }
@@ -505,6 +508,12 @@ function currentContext() {
   if (fs) return fs;
   const rfs = RoofShape.selectionContext();
   if (rfs) return rfs;
+  // one fascia or gutter selected: Add/Remove Segments picks roof edges onto it or off it
+  if (app.view.kind === "plan" && Plan.tool === "select" && app.selection.length === 1 && Plan.kindOf(app.selection[0]) === "roofsweep") {
+    const id = app.selection[0];
+    return { auto: true, key: `roofsweep:${id}`, title: "Fascias and Gutters", groups: [
+      { label: "Profile", items: [{ label: "Add/Remove Segments", icon: "editBoundary", big: true, onclick: () => startRoofSweepSegments(id) }] } ] };
+  }
   const b = editBoundaryTarget();
   if (b) return { auto: true, key: `boundary:${b.label}:${app.selection[0]}`, title: b.label.replace(/^Edit /, ""), groups: [
     { label: "Mode", items: [{ label: b.label, icon: "editBoundary", onclick: b.run }] } ] };
@@ -2731,6 +2740,40 @@ const calloutMade = async (r, host) => {
   await renderProperties();
   updateRibbonContext();
   setPrompt("Callout created. Double-click its head or open it in the Project Browser to see the view. Drag the corner grips to change what it takes in.");
+};
+// Roof > Fascia and Gutter: each eave picked in a plan is added to the one being made (the first makes it); one
+// picked again comes off. Esc finishes.
+let roofSweepTool = null; // { kind, id }
+async function startRoofSweep(kind) {
+  if (Sketch.active) { setPrompt("Finish or cancel the sketch first.", true); return; }
+  if (app.view.kind !== "plan") { setPrompt("Fascias and gutters are picked along roof edges in a plan view: open one first.", true); return; }
+  roofSweepTool = { kind, id: null };
+  Plan.setTool("roofedge");
+  setPrompt(`Roof: ${kind === "fascia" ? "Fascia" : "Gutter"}: pick the roof edges it runs along. Esc finishes.`);
+}
+function startRoofSweepSegments(id) {
+  roofSweepTool = { kind: null, id };
+  Plan.setTool("roofedge");
+  updateRibbonContext();
+  setPrompt("Add/Remove Segments: pick roof edges to add, or picked edges to take off. Esc finishes.");
+}
+Plan.callbacks.roofEdge = async (point, tol) => {
+  if (!roofSweepTool) return;
+  const e = await run("roof_edge_at", { point, tol: Math.max(tol, 100) });
+  if (!e) { setPrompt("No roof eave there: pick an edge of a roof that slopes up from it (or of a flat roof).", true); return; }
+  const edge = { roof: e.roof, edge: e.edge };
+  let ok;
+  if (roofSweepTool.id == null) {
+    const r = await run("add_roof_sweep", { kind: roofSweepTool.kind, edges: [edge] });
+    if (r) roofSweepTool.id = r.id;
+    ok = !!r;
+  } else {
+    ok = (await run("toggle_roof_sweep_edge", { id: roofSweepTool.id, edge })) != null;
+  }
+  if (!ok) return;
+  await refresh();
+  app.selection = [roofSweepTool.id]; Plan.setSelection([roofSweepTool.id]); renderProperties();
+  setPrompt("Edge picked. Pick more edges (one picked again comes off), or Esc to finish.");
 };
 Plan.callbacks.addCallout = async (a, b) => calloutMade(await run("add_callout", { view_id: app.view.viewId, a, b }), Plan);
 Elev.callbacks.addCallout = async (a, b) => calloutMade(await run("add_callout", { view_id: app.view.viewId, a, b }), Elev);

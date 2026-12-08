@@ -36,6 +36,7 @@ mod propline;
 mod cad;
 mod traffic;
 mod callouts;
+mod roofsweeps;
 mod structural;
 mod areas;
 mod clipboard;
@@ -356,6 +357,9 @@ impl Session {
             return r;
         }
         if let Some(r) = self.handle_traffic(method, p) {
+            return r;
+        }
+        if let Some(r) = self.handle_roof_sweeps(method, p) {
             return r;
         }
         if let Some(r) = self.handle_callouts(method, p) {
@@ -2979,6 +2983,7 @@ impl Session {
         let mut curtains = vec![];
         let mut floors = vec![];
         let mut roofs = vec![];
+        let mut roof_sweeps = vec![];
         let mut inserts = vec![];
         for (id, e) in d.iter() {
             if view.hidden_elements.contains(&id) || model_hidden {
@@ -3188,6 +3193,28 @@ impl Session {
                     let Some(style) = style_for(d, &settings, "Floors", None, d.graphics_of(view, &id).as_ref(), display, &hint) else { continue };
                     floors.push(json!({ "id": id, "shape_points": f.points.iter().map(|q| [q.x, q.y, q.z]).collect::<Vec<_>>(), "lines": f.split_lines, "sloped": f.slope.is_some(), "curves": f.loops().concat(), "points": f.outline().iter().map(pt).collect::<Vec<_>>(), "rings": f.polygons(1.0).iter().map(|r| r.iter().map(pt).collect::<Vec<_>>()).collect::<Vec<_>>(), "display": display, "style": style, "pinned": f.pinned }));
                 }
+                // fascias and gutters: each piece's outline in plan, as roofs are seen
+                Element::RoofSweep(_) => {
+                    let pieces = d.roof_sweep_pieces(id);
+                    let zs: Vec<f64> = pieces.iter().flat_map(|pc| pc.rings.iter().flat_map(|(a, b)| a.iter().chain(b.iter()).map(|q| q[2]))).collect();
+                    if zs.is_empty() {
+                        continue;
+                    }
+                    let (z0, z1) = zs.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), z| (a.min(*z), b.max(*z)));
+                    let display = match range.classify(z0, z1) {
+                        PlanDisplay::Hidden => continue,
+                        PlanDisplay::Cut => "cut",
+                        PlanDisplay::Projection => "projection",
+                        PlanDisplay::Beyond => "beyond",
+                    };
+                    let Some(style) = style_for(d, &settings, "Roofs", None, d.graphics_of(view, &id).as_ref(), display, &Default::default()) else { continue };
+                    let polys: Vec<Vec<[f64; 2]>> = pieces
+                        .iter()
+                        .map(|pc| openarch_model::site::convex_hull_2d(pc.rings.iter().flat_map(|(a, b)| a.iter().chain(b.iter()).map(|q| [q[0], q[1]])).collect()))
+                        .filter(|h| h.len() >= 3)
+                        .collect();
+                    roof_sweeps.push(json!({ "id": id, "display": display, "style": style, "polys": polys }));
+                }
                 Element::Roof(r) => {
                     let Some(g) = d.roof_geometry(r) else { continue };
                     let rt = d.roof_type(r.roof_type);
@@ -3340,7 +3367,7 @@ impl Session {
                 "region": view.crop.region.map(|(a, b)| json!([pt(&a), pt(&b)])),
                 "annotation": view.crop.annotation_crop, "annotation_offset": view.crop.annotation_offsets(),
             },
-            "walls": walls, "curtains": curtains, "floors": floors, "roofs": roofs, "inserts": inserts,
+            "walls": walls, "curtains": curtains, "floors": floors, "roofs": roofs, "roof_sweeps": roof_sweeps, "inserts": inserts,
             // where a demolished door or window has been filled in, drawn as new work in its wall
             "markers": markers, "marker_family": d.marker_family(None).map(|(fid, f)| symbol_json(d, fid, f)), "site_points": site_points, "sections": sections, "section_family": d.section_marker_family(section_tag.and_then(|t| t.head)).map(|(fid, f)| symbol_json(d, fid, f)),
             "section_tail_family": section_tag.and_then(|t| t.tail).and_then(|id| d.section_marker_family(Some(id))).map(|(fid, f)| symbol_json(d, fid, f)), "grids": grids, "dimensions": dimensions, "spots": spots,
@@ -3387,7 +3414,7 @@ impl Session {
             "range": { "top": 0.0, "cut": 0.0, "bottom": 0.0, "depth": 0.0 },
             "crop": { "enabled": false, "visible": false, "region": null, "annotation": false, "annotation_offset": [10.0, 10.0, 10.0, 10.0] },
             "display": { "isolated": false, "reveal": false, "revealed": [], "temporary": false },
-            "walls": [], "curtains": [], "floors": [], "roofs": [], "inserts": [], "markers": [], "marker_family": null, "site_points": null,
+            "walls": [], "curtains": [], "floors": [], "roofs": [], "roof_sweeps": [], "inserts": [], "markers": [], "marker_family": null, "site_points": null,
             "sections": [], "section_family": null, "section_tail_family": null, "grids": [], "dimensions": [], "spots": [], "wall_groups": [],
             "cad_imports": [], "ceilings": [], "color_fills": [], "color_legends": [], "color_location": "background", "contour_labels": [],
             "property_lines": [], "railings": [], "ramps": [], "room_separators": [], "room_tags": [], "rooms": [], "stairs": [],
@@ -3510,6 +3537,19 @@ impl Session {
                     match mat.as_deref().and_then(|n| d.material(n)) {
                         Some(m) => meshes.push(json!({ "id": id, "kind": kind, "material": m.name, "color": m.graphics.shading_color, "verts": verts })),
                         None => meshes.push(json!({ "id": id, "kind": kind, "verts": verts })),
+                    }
+                }
+                continue;
+            }
+            // fascias and gutters, in their type's material
+            if let Element::RoofSweep(_) = e {
+                if shown("Roofs") {
+                    for pc in d.roof_sweep_pieces(id) {
+                        let verts = openarch_model::wallsweep::sweep_mesh(&pc);
+                        match pc.material.as_deref().and_then(|n| d.material(n)) {
+                            Some(m) => meshes.push(json!({ "id": id, "kind": "Roof", "material": m.name, "color": m.graphics.shading_color, "verts": verts })),
+                            None => meshes.push(json!({ "id": id, "kind": "Roof", "verts": verts })),
+                        }
                     }
                 }
                 continue;
@@ -3752,6 +3792,7 @@ impl Session {
             Element::ElevationMarker(m) => Ok(props::marker_props(d, id, m)),
             Element::Section(s) => Ok(props::section_props(d, id, s)),
             Element::Callout(c) => Ok(callouts::props(d, id, c)),
+            Element::RoofSweep(x) => Ok(roofsweeps::props(d, id, x)),
             Element::Grid(g) => Ok(props::grid_props(d, id, g)),
             Element::Dimension(x) => Ok(props::dimension_props(d, id, x)),
             Element::Spot(x) => Ok(props::spot_props(d, id, x)),
@@ -3815,6 +3856,7 @@ impl Session {
             }
             Element::WallType(_) | Element::FloorType(_) | Element::RoofType(_) | Element::CeilingType(_) | Element::ToposolidType(_) => props::sys_type_props(d, id)?,
             Element::WallFoundationType(t) => foundations::foundation_type_props(d, id, t),
+            Element::RoofSweepType(t) => roofsweeps::type_props(d, id, t),
             Element::IsolatedFootingType(t) => foundations::isolated_type_props(d, id, t),
             Element::SlabEdgeType(t) => foundations::slab_edge_type_props(d, id, t),
             Element::StructuralType(t) => {

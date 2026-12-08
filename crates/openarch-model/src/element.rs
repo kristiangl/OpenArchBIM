@@ -777,6 +777,8 @@ pub enum Element {
     KeynoteTable(crate::keynote::KeynoteTable),
     Callout(crate::callout::Callout),
     GeometryJoin(crate::geomjoin::GeometryJoin),
+    RoofSweepType(crate::roofsweep::RoofSweepType),
+    RoofSweep(crate::roofsweep::RoofSweep),
 }
 
 impl Element {
@@ -839,6 +841,8 @@ impl Element {
             Element::KeynoteTable(_) => "KeynoteTable",
             Element::Callout(_) => "Callout",
             Element::GeometryJoin(_) => "GeometryJoin",
+            Element::RoofSweepType(_) => "RoofSweepType",
+            Element::RoofSweep(_) => "RoofSweep",
             Element::Family(_) => "Family",
             Element::FamilyType(_) => "FamilyType",
             Element::FamilyInstance(_) => "FamilyInstance",

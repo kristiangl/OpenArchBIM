@@ -1192,6 +1192,18 @@ impl Document {
                 if !it.polys.is_empty() { out.push(it); }
             }
         }
+        // ---- fascias and gutters
+        for (id, _) in self.roof_sweeps() {
+            if hidden(id) {
+                continue;
+            }
+            let pieces = self.roof_sweep_pieces(id);
+            let sub = self.roof_sweep(id).and_then(|s| self.roof_sweep_type(s.sweep_type)).map_or("Fascias", |t| if t.kind == crate::roofsweep::RoofSweepKind::Gutter { "Gutters" } else { "Fascias" });
+            for mut it in self.sweep_view_items_as(id, &pieces, &|p| sl.u(p), &|p| sl.d(p), 0.0, 0.0, Some(sl.plane + PLANE_EPS), "Roofs", sub) {
+                it.polys = it.polys.iter().map(|p| sl.clip_width(p)).filter(|p| p.len() >= 3).collect();
+                if !it.polys.is_empty() { out.push(it); }
+            }
+        }
         // ---- ceilings: cut through their layers from the top down, as floors are; a basic ceiling as a thin band
         for (id, c) in self.ceilings() {
             if hidden(id) {

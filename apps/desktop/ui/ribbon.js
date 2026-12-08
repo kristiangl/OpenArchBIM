@@ -81,7 +81,7 @@ const RIBBON = {
       { id: "wall", label: "Wall", big: true }, { id: "door", label: "Door", big: true },
       { id: "window", label: "Window", big: true }, { id: "component", label: "Component", big: true },
       { id: "column", label: "Column", big: true },
-      { id: "roof", label: "Roof", big: true }, { id: "ceiling", label: "Ceiling", big: true },
+      { id: "roof", label: "Roof", big: true, menu: [{ id: "roof", label: "Roof by Footprint" }, { id: "roof-fascia", label: "Roof: Fascia" }, { id: "roof-gutter", label: "Roof: Gutter" }] }, { id: "ceiling", label: "Ceiling", big: true },
       { id: "floor", label: "Floor", big: true }, { id: "curtain", label: "Curtain System", big: true },
       { id: "curtain-grid", label: "Curtain Grid", big: true },
       { id: "stair", label: "Stair", big: true }, { id: "ramp", label: "Ramp", big: true },

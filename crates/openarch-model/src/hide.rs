@@ -71,7 +71,7 @@ impl Document {
         let c = match self.get(id)? {
             Element::Wall(_) => "Walls",
             Element::Floor(_) => "Floors",
-            Element::Roof(_) => "Roofs",
+            Element::Roof(_) | Element::RoofSweep(_) => "Roofs",
             Element::Ceiling(_) => "Ceilings",
             Element::Toposolid(_) | Element::ContourLabel(_) => "Topography",
             Element::PropertyLine(_) | Element::PropertyLineTag(_) => "Site",

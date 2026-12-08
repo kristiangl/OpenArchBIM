@@ -289,6 +289,7 @@ const Plan = (() => {
     for (const w of data.walls) out.push({ id: w.id, kind: "wall", ring: w.corners, pinned: w.pinned, category: "Walls", display: w.display });
     for (const f of data.floors) if (f.id !== Sketch.editingId) out.push({ id: f.id, kind: "floor", ring: f.points, rings: f.rings, pinned: f.pinned, category: "Floors", display: f.display });
     for (const r of data.roofs || []) if (r.id !== Sketch.editingId) out.push({ id: r.id, kind: "roof", ring: r.points, rings: r.rings, pinned: r.pinned, category: "Roofs", display: r.display });
+    for (const f of data.roof_sweeps || []) if (f.polys.length) out.push({ id: f.id, kind: "roofsweep", ring: f.polys[0], rings: f.polys, pinned: false, category: "Roofs", display: f.display });
     // elevation markers and the project base and survey points are annotation sized: a square round the symbol
     const sq = (x, y, r) => [[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r]];
     const rw = symR() * 1.7 / cam.s;
@@ -1561,6 +1562,14 @@ const Plan = (() => {
       for (const [a, b] of r.ridges) { const s1 = toScreen({ x: a[0], y: a[1] }), s2 = toScreen({ x: b[0], y: b[1] }); ctx.beginPath(); ctx.moveTo(s1.x, s1.y); ctx.lineTo(s2.x, s2.y); ctx.stroke(); }
       ctx.setLineDash([]);
     }
+    // fascias and gutters: their outlines along the eaves, in the Roofs style
+    for (const f of [...(data.roof_sweeps || [])].sort((a, b) => order[a.display] - order[b.display])) {
+      const st = f.style;
+      tag({ cat: "Roofs", sub: null, kind: f.display });
+      ctx.strokeStyle = colour(st, st.line.color); ctx.lineWidth = Math.max(1, lw(st) * 0.75); ctx.setLineDash(dash(st));
+      for (const q of f.polys) { polyPath(q); ctx.stroke(); }
+      ctx.setLineDash([]);
+    }
     // walls drawn layer by layer: material fills, thin lines between materials, then the heavy outline
     for (const g of [...(data.wall_groups || [])].sort((a, b) => order[a.display] - order[b.display])) {
       tag({ cat: "Walls", sub: null, kind: g.display });
@@ -2022,6 +2031,7 @@ const Plan = (() => {
       return draw ? "Click the end of the grid. Type a length and press Enter. Shift keeps to 45 degrees. Esc cancels." : "Click the start of the grid.";
     }
     if (tool === "secsplit") return Sections.splitPrompt();
+    if (tool === "roofedge") return "Pick the roof edges the fascia or gutter runs along; picking one again takes it off. Esc finishes.";
     if (tool === "callout") return draw ? "Click the opposite corner of the callout. It makes a view of what is inside the box. Esc cancels." : "Callout: click one corner of the box to call out.";
     if (tool === "section") return draw ? "Click the end of the section line. Shift keeps to 45 degrees. The view looks to the left of the direction you draw; flip it after. Esc cancels." : "Click the start of the section line.";
     if (tool === "elevation") return "Click to place the elevation marker. Space turns it 90 degrees. Tick the pointers you want views for in the options bar. Esc to stop.";
@@ -2689,6 +2699,11 @@ const Plan = (() => {
     } else if (tool === "secsplit") {
       Sections.splitClick(sx, sy);
       return;
+    } else if (tool === "roofedge") {
+      // Roof > Fascia or Gutter: the eave nearest the click, within a few pixels
+      const w = toWorld(sx, sy);
+      cb.roofEdge?.([Math.round(w.x), Math.round(w.y)], 12 / cam.s);
+      return;
     } else if (tool === "callout") {
       if (!draw) draw = { pts: [p] };
       else if (Math.abs(draw.pts[0].x - p.x) >= 50 && Math.abs(draw.pts[0].y - p.y) >= 50) { const a = draw.pts[0]; draw = null; const r3 = (v) => Math.round(v * 1000) / 1000; cb.addCallout([r3(a.x), r3(a.y)], [r3(p.x), r3(p.y)]); return; }
@@ -3248,7 +3263,7 @@ const Plan = (() => {
       data = { crop: {}, view: {}, inserts: [], ...d };
       for (const w of data.walls) w.pieces = w.pieces && w.pieces.length ? w.pieces : [w.corners];
       Snap.build(Snap.fromPlan(data, heldBySketch));
-      const ids = new Set([...data.walls, ...data.floors, ...(data.roofs || []), ...data.inserts, ...(data.markers || []), ...(data.sections || []), ...(data.grids || []), ...(data.dimensions || []), ...(data.spots || []), ...(data.detail_lines || []), ...(data.model_lines || []), ...(data.regions || []), ...(data.text_notes || []), ...(data.rooms || []), ...(data.room_tags || []), ...(data.room_separators || []), ...(data.revision_clouds || []), ...(data.revision_tags || []), ...(data.element_tags || []), ...(data.ceilings || []), ...(data.toposolids || []), ...(data.contour_labels || []), ...(data.property_lines || []), ...(data.cad_imports || []), ...(data.structure || []), ...(data.traffic || []), ...(data.areas || []), ...(data.area_tags || []), ...(data.area_boundaries || []), ...(data.symbols || []), ...(data.images || []), ...(data.ref_planes || []), ...(data.wall_foundations || []), ...(data.slab_edges || []), ...(data.model_texts || []), ...(data.legend_components || []), ...(data.site_points ? [data.site_points.base, data.site_points.survey].filter(Boolean) : []), ...modelGroups].map((e) => e.id)); sel = new Set([...sel].filter((i) => ids.has(i))); render(); },
+      const ids = new Set([...data.walls, ...data.floors, ...(data.roofs || []), ...(data.roof_sweeps || []), ...data.inserts, ...(data.markers || []), ...(data.sections || []), ...(data.grids || []), ...(data.dimensions || []), ...(data.spots || []), ...(data.detail_lines || []), ...(data.model_lines || []), ...(data.regions || []), ...(data.text_notes || []), ...(data.rooms || []), ...(data.room_tags || []), ...(data.room_separators || []), ...(data.revision_clouds || []), ...(data.revision_tags || []), ...(data.element_tags || []), ...(data.ceilings || []), ...(data.toposolids || []), ...(data.contour_labels || []), ...(data.property_lines || []), ...(data.cad_imports || []), ...(data.structure || []), ...(data.traffic || []), ...(data.areas || []), ...(data.area_tags || []), ...(data.area_boundaries || []), ...(data.symbols || []), ...(data.images || []), ...(data.ref_planes || []), ...(data.wall_foundations || []), ...(data.slab_edges || []), ...(data.model_texts || []), ...(data.legend_components || []), ...(data.site_points ? [data.site_points.base, data.site_points.survey].filter(Boolean) : []), ...modelGroups].map((e) => e.id)); sel = new Set([...sel].filter((i) => ids.has(i))); render(); },
     setGroups(list, edit) {
       modelGroups = list || [];
       memberOf = new Map();
@@ -3326,6 +3341,7 @@ const Plan = (() => {
       return out;
     },
     isPinned: (id) => elements().some((e) => e.id === id && e.pinned),
+    kindOf: (id) => elements().find((e) => e.id === id)?.kind ?? null,
     setExtents(left, right) { extents = { left, right }; render(); },
     setPlacement(width, label) { place = { width, label }; placeHover = null; render(); },
     // the component about to be placed: its plan in its own axes, from the core

@@ -98,6 +98,7 @@ pub mod wallprofile;
 pub mod wallsweep;
 pub mod geomjoin;
 pub mod sectionbox;
+pub mod roofsweep;
 
 pub use doc::{Document, JoinChange, Tx};
 pub use element::*;
