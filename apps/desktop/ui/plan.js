@@ -3342,6 +3342,8 @@ const Plan = (() => {
     },
     isPinned: (id) => elements().some((e) => e.id === id && e.pinned),
     kindOf: (id) => elements().find((e) => e.id === id)?.kind ?? null,
+    // the stacked wall a wall is a member of
+    stackOf: (id) => (data.walls || []).find((w) => w.id === id)?.stack ?? null,
     setExtents(left, right) { extents = { left, right }; render(); },
     setPlacement(width, label) { place = { width, label }; placeHover = null; render(); },
     // the component about to be placed: its plan in its own axes, from the core

@@ -293,6 +293,7 @@ impl Document {
         }
         d.ensure_detail_defaults();
         d.ensure_curtain_types();
+        d.ensure_stacked_wall_types();
         d.undo.clear(); // starting state is not undoable
         d
     }
@@ -332,6 +333,22 @@ impl Document {
                     Self::apply(&mut self.elements, &changes, true);
                     self.edit_count += 1;
                     return Err(e);
+                }
+                // stacked walls and their member walls are kept to each other, in the same undo step
+                for c in self.stack_plan(&changes) {
+                    match &c.after {
+                        Some(e) => {
+                            self.elements.insert(c.id, e.clone());
+                        }
+                        None => {
+                            self.elements.remove(&c.id);
+                        }
+                    }
+                    if c.before.is_none() {
+                        self.next_id = self.next_id.max(c.id + 1);
+                    }
+                    self.edit_count += 1;
+                    changes.push(c);
                 }
                 // infills follow the doors and windows demolished in their walls, in the same undo step
                 if changes.iter().any(|c| matches!(c.after.as_ref().or(c.before.as_ref()), Some(Element::Wall(_) | Element::FamilyInstance(_) | Element::FamilyType(_) | Element::Family(_) | Element::Level(_) | Element::Phasing(_) | Element::DesignOptions(_) | Element::WallType(_)))) {
@@ -656,7 +673,7 @@ impl Document {
     /// for a curved wall an open curve that runs between its ends and bends no tighter than
     /// its thickness allows.
     pub fn check_wall(&self, w: &Wall) -> Result<(), String> {
-        if self.wall_type(w.wall_type).is_none() {
+        if self.wall_type(w.wall_type).is_none() && self.stacked_wall_type(w.wall_type).is_none() {
             return Err("unknown wall type".into());
         }
         if self.level(w.base_level).is_none() {
@@ -702,6 +719,11 @@ impl Document {
 
     /// Add a fully specified wall (location line, constraints and so on).
     pub fn add_wall_with(&mut self, w: Wall) -> Result<Id, String> {
+        // a stacked wall type places a stacked wall along the line
+        if self.stacked_wall_type(w.wall_type).is_some() {
+            self.check_wall(&w)?;
+            return self.add_stacked_wall(w.wall_type, &w);
+        }
         self.check_wall(&w)?;
         self.transact("Create wall", |tx| Ok(tx.add(Element::Wall(w))))
     }
@@ -714,7 +736,19 @@ impl Document {
         if walls.is_empty() {
             return Err("no walls to add".into());
         }
-        self.transact(if walls.len() == 1 { "Create wall" } else { "Create walls" }, |tx| Ok(walls.into_iter().map(|w| tx.add(Element::Wall(w))).collect()))
+        for w in &walls {
+            if let Some(t) = self.stacked_wall_type(w.wall_type) {
+                t.check(self)?;
+            }
+        }
+        let stacked: Vec<bool> = walls.iter().map(|w| self.stacked_wall_type(w.wall_type).is_some()).collect();
+        self.transact(if walls.len() == 1 { "Create wall" } else { "Create walls" }, |tx| {
+            Ok(walls
+                .into_iter()
+                .zip(stacked)
+                .map(|(w, st)| if st { tx.add(Element::StackedWall(crate::stackwall::StackedWall::from_wall(w.wall_type, &w))) } else { tx.add(Element::Wall(w)) })
+                .collect())
+        })
     }
 
     pub fn add_floor(&mut self, floor_type: Id, level: Id, boundary: Vec<Point>) -> Result<Id, String> {
@@ -1051,6 +1085,10 @@ impl Document {
 
     pub fn set_wall_type(&mut self, id: Id, wall_type: Id) -> Result<(), String> {
         let Some(Element::Wall(w)) = self.get(id).cloned() else { return Err("not a wall".into()) };
+        // a stack's member, or a stacked type: the stack takes the change
+        if w.stack.is_some() || self.stacked_wall_type(wall_type).is_some() {
+            return self.set_stack_type(id, wall_type).map(|_| ());
+        }
         if self.wall_type(wall_type).is_none() {
             return Err("unknown wall type".into());
         }

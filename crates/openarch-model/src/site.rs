@@ -987,6 +987,9 @@ impl Document {
     /// Delete anything the Delete command can be given: levels, markers and elevation views as well
     /// as the elements `delete` knows. One undo step.
     pub fn delete_items(&mut self, ids: &[Id]) -> Result<(), String> {
+        // a member of a stacked wall goes with the whole stack
+        let whole = self.with_whole_stacks(ids);
+        let ids = &whole[..];
         self.refuse_pinned(ids, "deleted")?;
         self.grouped("Delete", |d| {
             let mut rest = vec![];
@@ -1026,6 +1029,10 @@ impl Document {
                         if d.section(sid).is_some() {
                             d.delete_section(sid)?;
                         }
+                    }
+                    // the stack lets go of its members, which are then deleted as walls (with what they host)
+                    Some(Element::StackedWall(_)) => {
+                        d.release_stack(id)?;
                     }
                     Some(Element::ProjectLocation(_)) => return Err("the project location cannot be deleted".into()),
                     Some(Element::GroupInstance(_)) => {}

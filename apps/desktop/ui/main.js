@@ -514,6 +514,12 @@ function currentContext() {
     return { auto: true, key: `roofsweep:${id}`, title: "Fascias and Gutters", groups: [
       { label: "Profile", items: [{ label: "Add/Remove Segments", icon: "editBoundary", big: true, onclick: () => startRoofSweepSegments(id) }] } ] };
   }
+  // a member of a stacked wall selected: Break Up turns its walls into walls of their own
+  if (app.view.kind === "plan" && Plan.tool === "select" && app.selection.length === 1 && Plan.stackOf(app.selection[0]) != null) {
+    const id = app.selection[0];
+    return { auto: true, key: `stack:${id}`, title: "Walls", groups: [
+      { label: "Stacked Wall", items: [{ label: "Break Up", icon: "splitSegment", big: true, onclick: () => breakUpStack(id) }] } ] };
+  }
   const b = editBoundaryTarget();
   if (b) return { auto: true, key: `boundary:${b.label}:${app.selection[0]}`, title: b.label.replace(/^Edit /, ""), groups: [
     { label: "Mode", items: [{ label: b.label, icon: "editBoundary", onclick: b.run }] } ] };
@@ -950,7 +956,7 @@ function renderTree() {
       if ((app.info.ceiling_types || []).length) byCat.set("Ceilings", [{ name: "Compound Ceiling", children: app.info.ceiling_types.map(typeLeaf) }]);
       if ((app.info.toposolid_types || []).length) byCat.set("Topography", [{ name: "Toposolid", children: app.info.toposolid_types.map(typeLeaf) }]);
       byCat.set("Roofs", [{ name: "Basic Roof", children: app.info.roof_types.map(typeLeaf) }]);
-      byCat.set("Walls", [{ name: "Basic Wall", children: app.info.wall_types.map(typeLeaf) }]);
+      byCat.set("Walls", [{ name: "Basic Wall", children: app.info.wall_types.filter((t) => !t.stacked).map(typeLeaf) }, ...(app.info.wall_types.some((t) => t.stacked) ? [{ name: "Stacked Wall", children: app.info.wall_types.filter((t) => t.stacked).map(typeLeaf) }] : [])]);
       if ((app.info.stair_types || []).length) byCat.set("Stairs", [{ name: "Stair", children: app.info.stair_types.map(typeLeaf) }]);
       if ((app.info.railing_types || []).length) byCat.set("Railings", [{ name: "Railing", children: app.info.railing_types.map(typeLeaf) }]);
       if ((app.info.ramp_types || []).length) byCat.set("Ramps", [{ name: "Ramp", children: app.info.ramp_types.map(typeLeaf) }]);
@@ -2750,6 +2756,13 @@ async function startRoofSweep(kind) {
   roofSweepTool = { kind, id: null };
   Plan.setTool("roofedge");
   setPrompt(`Roof: ${kind === "fascia" ? "Fascia" : "Gutter"}: pick the roof edges it runs along. Esc finishes.`);
+}
+async function breakUpStack(id) {
+  const r = await run("break_up_stack", { id });
+  if (!r) return;
+  await refresh();
+  app.selection = [id]; Plan.setSelection([id]); renderProperties(); updateRibbonContext();
+  setPrompt(`Broken up into ${r.ids.length} walls of their own.`);
 }
 function startRoofSweepSegments(id) {
   roofSweepTool = { kind: null, id };

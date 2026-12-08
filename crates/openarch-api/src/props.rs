@@ -66,7 +66,7 @@ fn fill_pattern_row(label: &str, path: &str, current: Option<&str>, prefer: &str
     json!({ "label": label, "value": current.unwrap_or("<none>"), "raw": current, "kind": "fill_pattern", "path": path, "prefer": prefer })
 }
 
-fn dialog(label: &str, name: &str, button: &str) -> Value {
+pub(crate) fn dialog(label: &str, name: &str, button: &str) -> Value {
     json!({ "label": label, "value": button, "kind": "dialog", "dialog": name })
 }
 

@@ -517,6 +517,9 @@ pub struct Wall {
     /// location line. A sketched profile takes precedence.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub top_attach: Vec<Id>,
+    /// A member of a stacked wall: kept to it (stackwall.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stack: Option<crate::stackwall::StackSlot>,
 }
 
 impl Wall {
@@ -552,6 +555,7 @@ impl Wall {
             profile: None,
             infill: None,
             top_attach: vec![],
+            stack: None,
         }
     }
 }
@@ -779,6 +783,8 @@ pub enum Element {
     GeometryJoin(crate::geomjoin::GeometryJoin),
     RoofSweepType(crate::roofsweep::RoofSweepType),
     RoofSweep(crate::roofsweep::RoofSweep),
+    StackedWallType(crate::stackwall::StackedWallType),
+    StackedWall(crate::stackwall::StackedWall),
 }
 
 impl Element {
@@ -843,6 +849,8 @@ impl Element {
             Element::GeometryJoin(_) => "GeometryJoin",
             Element::RoofSweepType(_) => "RoofSweepType",
             Element::RoofSweep(_) => "RoofSweep",
+            Element::StackedWallType(_) => "StackedWallType",
+            Element::StackedWall(_) => "StackedWall",
             Element::Family(_) => "Family",
             Element::FamilyType(_) => "FamilyType",
             Element::FamilyInstance(_) => "FamilyInstance",

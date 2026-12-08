@@ -37,6 +37,7 @@ mod cad;
 mod traffic;
 mod callouts;
 mod roofsweeps;
+mod stackwalls;
 mod structural;
 mod areas;
 mod clipboard;
@@ -360,6 +361,9 @@ impl Session {
             return r;
         }
         if let Some(r) = self.handle_roof_sweeps(method, p) {
+            return r;
+        }
+        if let Some(r) = self.handle_stacked_walls(method, p) {
             return r;
         }
         if let Some(r) = self.handle_callouts(method, p) {
@@ -2791,6 +2795,13 @@ impl Session {
                 "id": id, "name": t.name, "thickness_mm": t.thickness_mm(),
                 // reach left/right of each location line, for the plan preview
                 "extents": LOCATION_LINES.iter().map(|ll| (ll.0.to_string(), t.extents(ll.1))).collect::<std::collections::BTreeMap<_, _>>(),
+            })).chain(d.stacked_wall_types().iter().map(|(id, t)| {
+                // a stacked type previews as its Variable member
+                let v = t.members.iter().find(|m| m.variable).and_then(|m| d.wall_type(m.wall_type));
+                json!({
+                    "id": id, "name": t.name, "stacked": true, "family": "Stacked Wall", "thickness_mm": t.thickness_mm(d),
+                    "extents": LOCATION_LINES.iter().map(|ll| (ll.0.to_string(), v.map_or((50.0, 50.0), |v| v.extents(ll.1)))).collect::<std::collections::BTreeMap<_, _>>(),
+                })
             })).collect::<Vec<_>>(),
             "location_lines": LOCATION_LINES.iter().map(|ll| json!({ "value": ll.0, "label": ll.2 })).collect::<Vec<_>>(),
             "families": d.families().iter().map(|(id, f)| json!({
@@ -3117,6 +3128,7 @@ impl Session {
                         "type": t.map(|t| t.name.clone()),
                         "display": display, "style": style,
                         "pinned": w.pinned,
+                        "stack": w.stack.map(|s| s.parent),
                         "faces": faces,
                         "dont_clean": w.start_join.cleanup == JoinCleanup::DontClean || w.end_join.cleanup == JoinCleanup::DontClean,
                     }));
@@ -3783,7 +3795,12 @@ impl Session {
             Element::ColorFillLegend(l) => Ok(self.color_legend_props(id, l)),
             Element::AreaBoundary(b) => Ok(self.area_boundary_props(id, b)),
             Element::RoomSeparation(_) => Ok(json!({"id":id,"kind":"RoomSeparation","title":"Room Separation","type_label":"Room Separation","groups":[],"target":{"method":"patch_room_separation","id":id}})),
-            Element::Wall(w) => Ok(props::wall_props(d, id, w)),
+            // a member of a stacked wall shows the stacked wall
+            Element::Wall(w) => match w.stack.and_then(|s| d.stacked_wall(s.parent).map(|x| (s.parent, x))) {
+                Some((p, s)) => Ok(stackwalls::props(d, p, s, id)),
+                None => Ok(props::wall_props(d, id, w)),
+            },
+            Element::StackedWall(s) => Ok(stackwalls::props(d, id, s, id)),
             Element::Floor(f) => Ok(props::floor_props(d, id, f)),
             Element::Roof(r) => Ok(props::roof_props(d, id, r)),
             Element::View(v) => Ok(props::view_props(d, id, v)),
@@ -3857,6 +3874,7 @@ impl Session {
             Element::WallType(_) | Element::FloorType(_) | Element::RoofType(_) | Element::CeilingType(_) | Element::ToposolidType(_) => props::sys_type_props(d, id)?,
             Element::WallFoundationType(t) => foundations::foundation_type_props(d, id, t),
             Element::RoofSweepType(t) => roofsweeps::type_props(d, id, t),
+            Element::StackedWallType(t) => stackwalls::type_props(d, id, t),
             Element::IsolatedFootingType(t) => foundations::isolated_type_props(d, id, t),
             Element::SlabEdgeType(t) => foundations::slab_edge_type_props(d, id, t),
             Element::StructuralType(t) => {

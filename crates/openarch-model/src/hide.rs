@@ -72,6 +72,7 @@ impl Document {
             Element::Wall(_) => "Walls",
             Element::Floor(_) => "Floors",
             Element::Roof(_) | Element::RoofSweep(_) => "Roofs",
+            Element::StackedWall(_) => "Walls",
             Element::Ceiling(_) => "Ceilings",
             Element::Toposolid(_) | Element::ContourLabel(_) => "Topography",
             Element::PropertyLine(_) | Element::PropertyLineTag(_) => "Site",

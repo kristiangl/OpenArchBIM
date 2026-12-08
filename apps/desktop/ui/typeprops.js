@@ -69,7 +69,7 @@ async function openTypeProperties(typeId, { onType = null, onClose = null } = {}
     };
     const target = {
       apply: (patch) => changed(() => Backend.call(d.patch, { id, patch })),
-      dialogs: { assembly: () => openEditAssembly(d, (patch) => target.apply(patch)), view_marker_type: () => openTypeProperties(d.marker_type, { onType: marker => target.apply({ marker_type: marker }), onClose: load }) },
+      dialogs: { assembly: () => openEditAssembly(d, (patch) => target.apply(patch)), stack_assembly: () => openStackAssembly(d, (patch) => target.apply(patch)), view_marker_type: () => openTypeProperties(d.marker_type, { onType: marker => target.apply({ marker_type: marker }), onClose: load }) },
     };
 
     const load = async () => {
@@ -222,6 +222,78 @@ function openSweeps(kind, list, profiles, shade) {
       close();
     }, true);
     ok.id = "sweep-ok";
+    foot.append(ok, button("Cancel", close));
+  }, { wide: true });
+}
+
+// ---- Stacked wall: Edit Assembly ----------------------------------------------------
+// The walls of a stacked type, top first: each a basic wall type, a height (one is Variable and takes what the
+// others leave), an offset to the exterior side and a flip. OK sends the whole list.
+function openStackAssembly(t, onOk) {
+  const rows = (t.members || []).map((m) => ({ ...m }));
+  let sel = rows.length ? 0 : -1;
+  openModal(`Edit Assembly: ${t.title}`, (body, foot, close) => {
+    const table = document.createElement("table");
+    table.className = "asm-layers";
+    table.id = "stack-table";
+    const msg = document.createElement("div");
+    msg.className = "modal-msg";
+    const render = () => {
+      table.replaceChildren();
+      const hr = table.insertRow();
+      hr.className = "head";
+      for (const h of ["", "Name", "Height", "Offset", "Variable", "Flip", "Width"]) { const c = document.createElement("th"); c.textContent = h; hr.append(c); }
+      rows.forEach((r, i) => {
+        const tr = table.insertRow();
+        tr.className = i === sel ? "sel" : "";
+        tr.onclick = () => { if (sel !== i) { sel = i; table.querySelectorAll("tr").forEach((x, k) => x.classList.toggle("sel", k - 1 === i)); } };
+        const n = tr.insertCell(); n.textContent = String(i + 1); n.className = "n";
+        const ty = document.createElement("select");
+        ty.dataset.f = "type";
+        for (const w of t.wall_types) ty.add(new Option(w.name, w.id, false, w.id === r.wall_type));
+        ty.onchange = () => { r.wall_type = Number(ty.value); render(); };
+        tr.insertCell().append(ty);
+        const num = (key, f, disabled) => {
+          const inp = document.createElement("input");
+          inp.type = "number"; inp.step = "any"; inp.className = "thk"; inp.dataset.f = f;
+          inp.value = disabled ? "" : r[key]; inp.disabled = disabled;
+          if (disabled) inp.placeholder = "Variable";
+          inp.onchange = () => { const v = parseFloat(inp.value); if (Number.isFinite(v)) r[key] = v; };
+          return inp;
+        };
+        tr.insertCell().append(num("height_mm", "height", r.variable));
+        tr.insertCell().append(num("offset_mm", "offset", false));
+        const v = document.createElement("input");
+        v.type = "radio"; v.name = "stack-variable"; v.checked = !!r.variable; v.dataset.f = "variable";
+        v.onchange = () => { rows.forEach((o) => { o.variable = o === r; }); render(); };
+        tr.insertCell().append(v);
+        const f = document.createElement("input");
+        f.type = "checkbox"; f.checked = !!r.flip; f.dataset.f = "flip";
+        f.onchange = () => { r.flip = f.checked; };
+        tr.insertCell().append(f);
+        const w = t.wall_types.find((x) => x.id === r.wall_type);
+        tr.insertCell().textContent = w ? String(Math.round(w.thickness_mm)) : "";
+      });
+    };
+    const btns = document.createElement("div");
+    btns.className = "asm-btns";
+    const move = (k) => { const j = sel + k; if (sel < 0 || j < 0 || j >= rows.length) return; [rows[sel], rows[j]] = [rows[j], rows[sel]]; sel = j; render(); };
+    const add = button("Insert", () => { const base = rows[sel] || { wall_type: t.wall_types[0]?.id, offset_mm: 0, flip: false }; rows.splice(sel + 1, 0, { wall_type: base.wall_type, height_mm: 1000, variable: false, offset_mm: 0, flip: false }); sel++; render(); });
+    const del = button("Delete", () => { if (rows[sel]) { rows.splice(sel, 1); sel = Math.min(sel, rows.length - 1); render(); } });
+    const up = button("Up", () => move(-1)), down = button("Down", () => move(1));
+    add.id = "stack-add"; del.id = "stack-delete"; up.id = "stack-up"; down.id = "stack-down";
+    btns.append(add, del, up, down);
+    const note = document.createElement("div");
+    note.style.margin = "0 0 6px";
+    note.textContent = "Top of the stack first. The Variable wall takes the height the others leave.";
+    body.append(note, table, btns, msg);
+    render();
+    const ok = button("OK", async () => {
+      if (rows.filter((r) => r.variable).length !== 1) { msg.textContent = "Make one wall Variable."; return; }
+      try { await onOk({ members: rows }); } catch (e) { msg.textContent = String(e.message || e); return; }
+      close();
+    }, true);
+    ok.id = "stack-ok";
     foot.append(ok, button("Cancel", close));
   }, { wide: true });
 }
