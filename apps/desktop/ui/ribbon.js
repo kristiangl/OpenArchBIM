@@ -159,7 +159,7 @@ const RIBBON = {
       { id: "v-draft", label: "Drafting View", big: true }, { id: "v-legend", label: "Legend", big: true, menu: [{ id: "v-legend", label: "Legend" }, { id: "v-keylegend", label: "Keynote Legend" }] },
       { id: "v-sched", label: "Schedules", big: true, menu: [
         { id: "v-sched-qty", label: "Schedule/Quantities" }, { id: "v-sched-mto", label: "Material Takeoff" }, { id: "v-sched-sheets", label: "Sheet List" }, { id: "v-sched-views", label: "View List" } ] }, { id: "v-sheet", label: "Sheet", big: true },
-      { id: "v-dup", label: "Duplicate View", big: true } ] },
+      { id: "v-dup", label: "Duplicate View", big: true, menu: [{ id: "v-dup", label: "Duplicate" }, { id: "v-dup-detail", label: "Duplicate with Detailing" }, { id: "v-dup-dep", label: "Duplicate as Dependent" }] } ] },
     { label: "Graphics", items: [
       { id: "v-vg", label: "Visibility / Graphics", big: true }, { id: "v-filters", label: "Filters", big: true },
       { id: "v-template", label: "View Templates", big: true } ] },

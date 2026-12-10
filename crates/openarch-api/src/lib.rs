@@ -315,6 +315,17 @@ impl Session {
                 panic!("test fault")
             });
         }
+        // a dependent view shows and takes annotations as its primary does (it draws through its own crop)
+        let remapped;
+        let p = match p.get("view_id").and_then(|v| v.as_u64()).and_then(|v| self.doc.primary_of(v)) {
+            Some(primary) if !matches!(method, "plan" | "place_view" | "view_print" | "duplicate_view" | "patch_view" | "convert_to_independent") => {
+                let mut q = p.clone();
+                q["view_id"] = json!(primary);
+                remapped = q;
+                &remapped
+            }
+            _ => p,
+        };
         // a view's drawing shows its Temporary Hide/Isolate, or Reveal Hidden Elements
         if matches!(method, "plan" | "scene" | "elevation") {
             return self.drawn(method, p, |s| s.handle_inner(method, p));
@@ -500,7 +511,12 @@ impl Session {
                 self.doc.patch_view_template(id_of(p, "id")?, p.get("patch").ok_or("missing patch")?)?;
                 Ok(json!({}))
             }
-            "duplicate_view" => Ok(json!({ "id": self.doc.duplicate_view(id_of(p, "id")?)? })),
+            // { id, mode?: "duplicate" | "with_detailing" | "dependent" }
+            "duplicate_view" => {
+                let mode = match p.get("mode") { Some(m) if !m.is_null() => serde_json::from_value(m.clone()).map_err(|e| format!("bad mode: {e}"))?, _ => openarch_model::dependent::DuplicateMode::Duplicate };
+                Ok(json!({ "id": self.doc.duplicate_view_as(id_of(p, "id")?, mode)? }))
+            }
+            "convert_to_independent" => { self.doc.convert_to_independent(id_of(p, "id")?)?; Ok(json!({})) }
             // Annotate > Symbol: the generic annotation families (none yet: the North Arrow comes with the first one)
             "symbol_families" => Ok(json!({ "families": self.doc.symbol_families().iter().map(|(id, f)| json!({ "id": id, "name": f.name })).collect::<Vec<_>>() })),
             // { view_id (a view or a sheet), family_id?, point, rotation_deg? }
@@ -2795,6 +2811,7 @@ impl Session {
             "views": d.views().iter().map(|(id, v)| json!({
                 "id": id, "name": v.name, "view_kind": v.view_kind, "level_id": v.level, "area_scheme": v.area_scheme, "template_id": v.template, "type_id": d.view_type_of(v),
                 "marker_id": v.elevation.as_ref().map(|e| e.marker), "slot": v.elevation.as_ref().map(|e| e.slot), "section_id": v.section, "view_type_id": v.view_type, "orbit": v.orbit,
+                "parent": d.primary_of(*id),
             })).collect::<Vec<_>>(),
             "arrays": d.group_arrays().iter().map(|(id, a)| json!({ "id": id, "members": a.members, "count": a.members.len(), "move_to": if a.to_last { "last" } else { "second" }, "kind": if matches!(a.step, openarch_model::array::ArrayKind::Radial { .. }) { "radial" } else { "linear" } })).collect::<Vec<_>>(),
             "group_types": d.group_types().iter().map(|(id, t)| json!({ "id": id, "name": t.name, "kind": t.kind, "attached_to": t.attached_to, "view_kind": t.view_kind, "count": d.group_instances().iter().filter(|(_, g)| g.group_type == *id).count() })).collect::<Vec<_>>(),
@@ -3000,6 +3017,10 @@ impl Session {
         if d.view(vid).is_some_and(|v| matches!(v.view_kind, openarch_model::view::ViewKind::Drafting | openarch_model::view::ViewKind::Legend)) {
             return Ok(self.drafting_json(vid));
         }
+        // a dependent view draws its primary through its own crop
+        let own_id = vid;
+        let own = d.view(vid).filter(|v| v.view_kind.is_plan()).ok_or("not a plan view")?;
+        let vid = d.annotation_view(vid);
         let view = d.view(vid).filter(|v| v.view_kind.is_plan()).ok_or("not a plan view")?;
         // openings follow the view's phase while it is drawn
         let _drawing = d.drawing(vid);
@@ -3411,10 +3432,11 @@ impl Session {
             "north_turn_deg": north_turn,
             "range": { "top": finite(range.top), "cut": range.cut, "bottom": finite(range.bottom), "depth": finite(range.depth) },
             "crop": {
-                "enabled": view.crop.enabled, "visible": view.crop.region_visible,
-                "region": view.crop.region.map(|(a, b)| json!([pt(&a), pt(&b)])),
-                "annotation": view.crop.annotation_crop, "annotation_offset": view.crop.annotation_offsets(),
+                "enabled": own.crop.enabled, "visible": own.crop.region_visible,
+                "region": own.crop.region.map(|(a, b)| json!([pt(&a), pt(&b)])),
+                "annotation": own.crop.annotation_crop, "annotation_offset": own.crop.annotation_offsets(),
             },
+            "primary": d.primary_of(own_id),
             "walls": walls, "curtains": curtains, "floors": floors, "roofs": roofs, "roof_sweeps": roof_sweeps, "inserts": inserts,
             // where a demolished door or window has been filled in, drawn as new work in its wall
             "markers": markers, "marker_family": d.marker_family(None).map(|(fid, f)| symbol_json(d, fid, f)), "site_points": site_points, "sections": sections, "section_family": d.section_marker_family(section_tag.and_then(|t| t.head)).map(|(fid, f)| symbol_json(d, fid, f)),

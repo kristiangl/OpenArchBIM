@@ -875,11 +875,15 @@ async function openVG() {
 }
 
 // ---- view commands ------------------------------------------------------------------
-async function duplicateView() {
-  const v = curView();
+// Duplicate, Duplicate with Detailing, Duplicate as Dependent (a dependent shows its primary through its own crop)
+const canHaveDependents = (v) => ["floor_plan", "ceiling_plan", "structural_plan", "area_plan"].includes(v.view_kind);
+async function duplicateView(v = curView(), mode = "duplicate", open = true) {
   if (!v) return;
-  const r = await run("duplicate_view", { id: v.id });
-  if (r) { await refresh(); await openView(viewerOf(v.view_kind), r.id); setPrompt("Duplicated the view."); }
+  const r = await run("duplicate_view", { id: v.id, mode });
+  if (!r) return;
+  await refresh();
+  if (open) await openView(viewerOf(v.view_kind), r.id);
+  setPrompt(mode === "dependent" ? "Dependent view made: set its crop region to the part of the view it shows." : mode === "with_detailing" ? "Duplicated the view with its detailing." : "Duplicated the view.");
 }
 
 function createTemplate() {

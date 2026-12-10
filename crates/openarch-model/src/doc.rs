@@ -1354,6 +1354,15 @@ impl Document {
     /// Apply a JSON merge patch to a view (name, scale, view range, crop,
     /// graphics overrides, template link, and so on).
     pub fn patch_view(&mut self, id: Id, patch: &serde_json::Value) -> Result<(), String> {
+        // a dependent view keeps its name and crop; the rest of the change is its primary's
+        if let Some((primary, own, shared)) = self.split_dependent_patch(id, patch) {
+            return self.grouped("View properties", |d| {
+                if own.as_object().is_some_and(|o| !o.is_empty()) {
+                    d.patch_view(id, &own)?;
+                }
+                d.patch_view(primary, &shared)
+            });
+        }
         let Some(v) = self.view(id).cloned() else { return Err("not a view".into()) };
         let mut nv: View = apply_patch(&v, patch)?;
         // a section box turned on for the first time starts round the whole model
@@ -1484,17 +1493,8 @@ impl Document {
         let extra = if drafting { self.detail_copies(id, id) } else { vec![] };
         self.transact("Duplicate view", |tx| {
             let nid = tx.add(Element::View(View { name, ..v }));
-            for mut e in extra {
-                match &mut e {
-                    Element::DetailLine(l) => l.view = nid,
-                    Element::DetailRegion(r) => r.view = nid,
-                    Element::TextNote(t) => t.view = nid,
-                    Element::LegendComponent(c) => c.view = nid,
-                    Element::AnnotationSymbol(s) => s.view = nid,
-                    Element::ImageItem(i) => i.view = nid,
-                    _ => {}
-                }
-                tx.add(e);
+            for e in extra {
+                tx.add(with_view(e, nid));
             }
             Ok(nid)
         })
@@ -1528,6 +1528,9 @@ impl Document {
     /// The settings a view actually uses: its own, with every property its
     /// template includes taken from the template.
     pub fn effective_settings(&self, id: Id) -> Option<ViewSettings> {
+        self.view(id)?;
+        // a dependent view shows its primary's settings
+        let id = self.annotation_view(id);
         let mut s = self.effective_settings_of(self.view(id)?);
         // Temporary View Properties: a template over the view for now
         if let Some(t) = self.temp_view_template(id).and_then(|t| self.view_template(t)) {
@@ -2484,4 +2487,18 @@ impl FloorSurface {
     pub fn percent(&self) -> f64 {
         self.rise * 100.0
     }
+}
+
+/// A view-specific element moved to another view (Duplicate with Detailing, Convert to Independent).
+pub(crate) fn with_view(mut e: Element, view: Id) -> Element {
+    match &mut e {
+        Element::DetailLine(l) => l.view = view,
+        Element::DetailRegion(r) => r.view = view,
+        Element::TextNote(t) => t.view = view,
+        Element::LegendComponent(c) => c.view = view,
+        Element::AnnotationSymbol(s) => s.view = view,
+        Element::ImageItem(i) => i.view = view,
+        _ => {}
+    }
+    e
 }

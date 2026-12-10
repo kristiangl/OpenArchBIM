@@ -272,6 +272,8 @@ const COMMANDS = {
   "v-shortcuts": () => Shortcuts.open(),
   "v-camera": () => startCamera(),
   "v-dup": () => duplicateView(),
+  "v-dup-detail": () => duplicateView(curView(), "with_detailing"),
+  "v-dup-dep": () => { const v = curView(); if (v && !canHaveDependents(v)) { setPrompt("Only plan views can have dependent views so far.", true); return; } duplicateView(v, "dependent"); },
   "v-floorplan": () => newPlanDialog("floor_plan"),
   "v-ceilingplan": () => newPlanDialog("ceiling_plan"),
   "open-log": async () => {
@@ -897,8 +899,12 @@ function renderTree() {
   tree.replaceChildren();
   const v = app.view;
   const leaf = (name, active, onopen, viewId) => ({ name, active, onopen, viewId });
-  const ofKind = (k) => app.info.views.filter((x) => x.view_kind === k);
-  const viewLeaf = (x) => ({ ...leaf(x.name, v.viewId === x.id, () => openView(viewerOf(x.view_kind), x.id), x.id), menu: viewMenu(x) });
+  // dependent views are listed under their primary view
+  const ofKind = (k) => app.info.views.filter((x) => x.view_kind === k && x.parent == null);
+  const viewLeaf = (x) => {
+    const deps = app.info.views.filter((d) => d.parent === x.id);
+    return { ...leaf(x.name, v.viewId === x.id, () => openView(viewerOf(x.view_kind), x.id), x.id), menu: viewMenu(x), ...(deps.length ? { children: deps.map(viewLeaf) } : {}) };
+  };
   // a type of a system family (walls, floors and so on) or a loadable one: picked to show it, Type Properties to edit it
   const typeLeaf = (t) => ({ ...leaf(t.name), pick: t.id, menu: [{ label: "Type Properties...", run: () => openTypeProperties(t.id) }] });
   // a kind's views grouped by type: the default type's under the kind's own heading, every other type's under
@@ -1003,6 +1009,8 @@ function renderTree() {
           li.classList.add("node");
           if (open.has(n.name)) li.classList.add("open");
           span.onclick = () => { li.classList.toggle("open"); if (pk != null) pickIt(pk); };
+          // a primary view with dependents under it still opens on a double click
+          if (n.onopen) { span.ondblclick = (e) => { e.stopPropagation(); n.onopen(); }; if (n.active) li.classList.add("sel"); }
           const ul = document.createElement("ul");
           build(n.children, ul);
           li.appendChild(ul);
@@ -1162,7 +1170,10 @@ Elev.callbacks.contextMenu = (x, y) => viewContextMenu(x, y);
 function viewMenu(x) {
   return [
     { label: "Open", run: () => openView(viewerOf(x.view_kind), x.id) },
-    { label: "Duplicate View", run: async () => { const r = await run("duplicate_view", { id: x.id }); if (r) { await refresh(); setPrompt("View duplicated."); } } },
+    { label: "Duplicate", run: () => duplicateView(x, "duplicate", false) },
+    { label: "Duplicate with Detailing", run: () => duplicateView(x, "with_detailing", false) },
+    { label: "Duplicate as Dependent", disabled: !canHaveDependents(x), run: () => duplicateView(x, "dependent", false) },
+    ...(x.parent != null ? [{ label: "Convert to Independent", run: async () => { if (await run("convert_to_independent", { id: x.id })) { await refresh(); setPrompt(`${x.name} is now an independent view.`); } } }] : []),
     { label: "Rename...", run: () => renameView(x) },
     { sep: true },
     { label: "Properties", run: () => { app.browserSel = x.id; app.selection = []; renderTree(); renderProperties(); } },

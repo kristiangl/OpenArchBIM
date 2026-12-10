@@ -988,7 +988,10 @@ impl Document {
     /// as the elements `delete` knows. One undo step.
     pub fn delete_items(&mut self, ids: &[Id]) -> Result<(), String> {
         // a member of a stacked wall goes with the whole stack
-        let whole = self.with_whole_stacks(ids);
+        let mut whole = self.with_whole_stacks(ids);
+        // a primary view's dependents go with it
+        let deps: Vec<Id> = whole.iter().flat_map(|&v| self.dependents_of(v)).filter(|d| !whole.contains(d)).collect();
+        whole.extend(deps);
         let ids = &whole[..];
         self.refuse_pinned(ids, "deleted")?;
         self.grouped("Delete", |d| {
