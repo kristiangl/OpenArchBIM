@@ -37,6 +37,7 @@ use crate::element::{Element, Id};
 /// 39: stacked walls and their types (two new element kinds); member walls carry `stack`.
 /// 40: camera views (a 3D view's `camera`: eye, target and clipping).
 /// 41: roof soffits and their types (two new element kinds).
+/// 44: scope boxes (a new element kind; a view's `scope_box` now names one).
 /// 43: shafts (a new element kind; floors and ceilings keep the shaft `openings` through them).
 /// 42: roofs by extrusion (a roof's `shape` can be an extrusion: a profile on a work plane, run from start to end).
 ///
@@ -44,7 +45,7 @@ use crate::element::{Element, Id};
 /// always (the test `the_element_kinds_match_the_format_version` holds the list), and a new field whose loss would
 /// matter. An earlier build then says the file is from a newer version instead of failing on it or, worse, opening
 /// it and saving it back without the new data.
-const FORMAT_VERSION: i64 = 43;
+const FORMAT_VERSION: i64 = 44;
 
 /// The backups a new project keeps, and the most that can be asked for.
 pub const DEFAULT_BACKUPS: u32 = 5;
@@ -223,7 +224,7 @@ mod tests {
     /// Every element kind the project file can hold, as of FORMAT_VERSION. A kind added to `Element` without this
     /// list (and so the version) being touched fails here: an earlier build could not read such a file and has to
     /// be told it is from a newer version.
-    const KINDS: (i64, &str) = (43, "Level WallType FloorType Wall Floor RoofType Roof View ViewTemplate Family FamilyType FamilyInstance ObjectStyles LineWeights LinePattern FillPattern Material ProjectLocation ElevationMarker Grid GridType AnnotationFamily LevelType Dimension DimensionType Spot SpotType Section ViewType ViewMarkerType DetailLine DetailRegion FilledRegionType TextNote TextNoteType GlobalParam GroupType GroupInstance GroupArray ProjectInfo Sheet Viewport SheetCollection SheetSchedule ProjectParameter Room RoomSeparation RoomTag RoomSettings Revision RevisionSettings RevisionCloud RevisionTag ElementTag CeilingType Ceiling AreaScheme AreaBoundary Area AreaTag ColorFillScheme ColorFillLegend StairType Stair RailingType Railing RampType Ramp ToposolidType Toposolid ContourLabel PropertyLine LineMarking ParkingRow Kerb KerbRamp CadImport ViewFilter StructuralType StructuralColumn Beam BeamSystem Truss PropertyLineTag Phasing DesignOptions LegendComponent AnnotationSymbol ImageItem ModelLine RefPlane WallFoundationType WallFoundation IsolatedFootingType IsolatedFooting SlabEdgeType SlabEdge ModelText KeynoteTable Callout GeometryJoin RoofSweepType RoofSweep StackedWallType StackedWall SoffitType Soffit Shaft");
+    const KINDS: (i64, &str) = (44, "Level WallType FloorType Wall Floor RoofType Roof View ViewTemplate Family FamilyType FamilyInstance ObjectStyles LineWeights LinePattern FillPattern Material ProjectLocation ElevationMarker Grid GridType AnnotationFamily LevelType Dimension DimensionType Spot SpotType Section ViewType ViewMarkerType DetailLine DetailRegion FilledRegionType TextNote TextNoteType GlobalParam GroupType GroupInstance GroupArray ProjectInfo Sheet Viewport SheetCollection SheetSchedule ProjectParameter Room RoomSeparation RoomTag RoomSettings Revision RevisionSettings RevisionCloud RevisionTag ElementTag CeilingType Ceiling AreaScheme AreaBoundary Area AreaTag ColorFillScheme ColorFillLegend StairType Stair RailingType Railing RampType Ramp ToposolidType Toposolid ContourLabel PropertyLine LineMarking ParkingRow Kerb KerbRamp CadImport ViewFilter StructuralType StructuralColumn Beam BeamSystem Truss PropertyLineTag Phasing DesignOptions LegendComponent AnnotationSymbol ImageItem ModelLine RefPlane WallFoundationType WallFoundation IsolatedFootingType IsolatedFooting SlabEdgeType SlabEdge ModelText KeynoteTable Callout GeometryJoin RoofSweepType RoofSweep StackedWallType StackedWall SoffitType Soffit Shaft ScopeBox");
 
     #[test]
     fn the_element_kinds_match_the_format_version() {

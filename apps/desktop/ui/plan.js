@@ -301,7 +301,7 @@ const Plan = (() => {
     out.push(...Callouts.elements(calloutHost()));
     for (const x of data.spots || []) { const h = Spots.hitRings(x); out.push({ id: x.id, kind: "spot", ring: h.ring, rings: h.rings, pinned: x.pinned, category: x.category, display: "normal" }); }
     // detail lines, regions and text notes (details.js); what a sketch holds is picked there instead
-    out.push(...Det.elements(), ...Spatial.elements(data, cam.s), ...Revisions.elements(data,cam.s), ...Tags.elements(data), ...Symbols.elements(data), ...Images.elements(data), ...RefPlanes.elements(data, cam.s), ...Foundations.elements(data), ...ModelText.elements(data), ...Ceilings.elements(data), ...Soffits.elements(data), ...Shafts.elements(data), ...Structure.elements(data), ...Topo.elements(data), ...Topo.labelElements(data), ...PropLines.elements(data), ...Cad.elements(data), ...Traffic.elements(data), ...Stairs.elements(data), ...Railings.elements(data), ...Ramps.elements(data), ...Areas.elements(data, cam.s), ...ColorFill.elements(data),
+    out.push(...Det.elements(), ...Spatial.elements(data, cam.s), ...Revisions.elements(data,cam.s), ...Tags.elements(data), ...Symbols.elements(data), ...Images.elements(data), ...RefPlanes.elements(data, cam.s), ...Foundations.elements(data), ...ModelText.elements(data), ...Ceilings.elements(data), ...Soffits.elements(data), ...Shafts.elements(data), ...ScopeBoxes.elements(data), ...Structure.elements(data), ...Topo.elements(data), ...Topo.labelElements(data), ...PropLines.elements(data), ...Cad.elements(data), ...Traffic.elements(data), ...Stairs.elements(data), ...Railings.elements(data), ...Ramps.elements(data), ...Areas.elements(data, cam.s), ...ColorFill.elements(data),
       ...(data.legend_components || []).map((c) => ({ id: c.id, kind: "legendcomp", ring: c.ring, pinned: c.pinned, display: "normal" })));
     const sp = data.site_points;
     if (sp) {
@@ -1943,10 +1943,12 @@ const Plan = (() => {
       Dims.draw(data.dimensions, sel, selHover);
       Spots.draw(data.spots, sel, selHover);
       Sections.draw(data.sections, [...sel], selHover);
+      ScopeBoxes.draw(ctx, data, toScreen, sel);
     });
     if (tool === "dimension") Dims.drawTool();
     if (tool === "spot") Spots.drawTool();
     if (tool === "section" && draw && hover) Sections.drawPreview(draw.pts[0], hover);
+    if (tool === "scopebox" && draw && hover) ScopeBoxes.drawPreview(ctx, toScreen(draw.pts[0]), toScreen(hover));
     if (tool === "camera" && draw && hover) {
       // the eye, the line of sight and a wedge for the field of view
       const a = toScreen(draw.pts[0]), b = toScreen(hover);
@@ -2045,6 +2047,7 @@ const Plan = (() => {
     if (tool === "secsplit") return Sections.splitPrompt();
     if (tool === "roofedge") return "Pick the roof edges the fascia or gutter runs along; picking one again takes it off. Esc finishes.";
     if (tool === "callout") return draw ? "Click the opposite corner of the callout. It makes a view of what is inside the box. Esc cancels." : "Callout: click one corner of the box to call out.";
+    if (tool === "scopebox") return draw ? "Click the opposite corner of the scope box. Esc cancels." : "Scope Box: click one corner.";
     if (tool === "camera") return draw ? "Click the point the camera looks at. Esc cancels." : "Camera: click where the eye stands.";
     if (tool === "section") return draw ? "Click the end of the section line. Shift keeps to 45 degrees. The view looks to the left of the direction you draw; flip it after. Esc cancels." : "Click the start of the section line.";
     if (tool === "elevation") return "Click to place the elevation marker. Space turns it 90 degrees. Tick the pointers you want views for in the options bar. Esc to stop.";
@@ -2720,6 +2723,9 @@ const Plan = (() => {
     } else if (tool === "callout") {
       if (!draw) draw = { pts: [p] };
       else if (Math.abs(draw.pts[0].x - p.x) >= 50 && Math.abs(draw.pts[0].y - p.y) >= 50) { const a = draw.pts[0]; draw = null; const r3 = (v) => Math.round(v * 1000) / 1000; cb.addCallout([r3(a.x), r3(a.y)], [r3(p.x), r3(p.y)]); return; }
+    } else if (tool === "scopebox") {
+      if (!draw) draw = { pts: [p] };
+      else if (Math.abs(draw.pts[0].x - p.x) >= 100 && Math.abs(draw.pts[0].y - p.y) >= 100) { const a = draw.pts[0]; draw = null; cb.addScopeBox?.([Math.round(a.x), Math.round(a.y)], [Math.round(p.x), Math.round(p.y)]); return; }
     } else if (tool === "camera") {
       if (!draw) draw = { pts: [p] };
       else if (dist(draw.pts[0], p) > 100) { const a = draw.pts[0]; draw = null; cb.addCamera?.([Math.round(a.x), Math.round(a.y)], [Math.round(p.x), Math.round(p.y)]); return; }

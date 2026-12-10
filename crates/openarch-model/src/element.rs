@@ -793,6 +793,7 @@ pub enum Element {
     SoffitType(crate::soffit::SoffitType),
     Soffit(crate::soffit::Soffit),
     Shaft(crate::shaft::Shaft),
+    ScopeBox(crate::scopebox::ScopeBox),
 }
 
 impl Element {
@@ -863,6 +864,7 @@ impl Element {
             Element::SoffitType(_) => "SoffitType",
             Element::Soffit(_) => "Soffit",
             Element::Shaft(_) => "Shaft",
+            Element::ScopeBox(_) => "ScopeBox",
             Element::Family(_) => "Family",
             Element::FamilyType(_) => "FamilyType",
             Element::FamilyInstance(_) => "FamilyInstance",

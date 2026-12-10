@@ -450,7 +450,7 @@ impl Document {
         let mut details = vec![];
         for &id in &set {
             match self.get(id) {
-                Some(Element::StructuralColumn(_))|Some(Element::Beam(_))|Some(Element::BeamSystem(_))|Some(Element::Truss(_))|Some(Element::Room(_))|Some(Element::RoomTag(_))|Some(Element::RoomSeparation(_))|Some(Element::RevisionCloud(_))|Some(Element::RevisionTag(_))|Some(Element::ElementTag(_))|Some(Element::Ceiling(_))|Some(Element::Soffit(_))|Some(Element::Shaft(_))|Some(Element::Toposolid(_))|Some(Element::ContourLabel(_))|Some(Element::PropertyLine(_))|Some(Element::LineMarking(_))|Some(Element::ParkingRow(_))|Some(Element::Kerb(_))|Some(Element::KerbRamp(_))|Some(Element::CadImport(_))|Some(Element::Stair(_))|Some(Element::Railing(_))|Some(Element::Ramp(_))|Some(Element::Area(_))|Some(Element::AreaTag(_))|Some(Element::AreaBoundary(_))|Some(Element::ColorFillLegend(_))|Some(Element::DetailLine(_)) | Some(Element::DetailRegion(_)) | Some(Element::TextNote(_)) | Some(Element::LegendComponent(_)) | Some(Element::AnnotationSymbol(_)) | Some(Element::ImageItem(_)) | Some(Element::ModelLine(_)) | Some(Element::RefPlane(_)) | Some(Element::WallFoundation(_)) | Some(Element::IsolatedFooting(_)) | Some(Element::SlabEdge(_)) | Some(Element::ModelText(_)) => details.push(id),
+                Some(Element::StructuralColumn(_))|Some(Element::Beam(_))|Some(Element::BeamSystem(_))|Some(Element::Truss(_))|Some(Element::Room(_))|Some(Element::RoomTag(_))|Some(Element::RoomSeparation(_))|Some(Element::RevisionCloud(_))|Some(Element::RevisionTag(_))|Some(Element::ElementTag(_))|Some(Element::Ceiling(_))|Some(Element::Soffit(_))|Some(Element::Shaft(_))|Some(Element::ScopeBox(_))|Some(Element::Toposolid(_))|Some(Element::ContourLabel(_))|Some(Element::PropertyLine(_))|Some(Element::LineMarking(_))|Some(Element::ParkingRow(_))|Some(Element::Kerb(_))|Some(Element::KerbRamp(_))|Some(Element::CadImport(_))|Some(Element::Stair(_))|Some(Element::Railing(_))|Some(Element::Ramp(_))|Some(Element::Area(_))|Some(Element::AreaTag(_))|Some(Element::AreaBoundary(_))|Some(Element::ColorFillLegend(_))|Some(Element::DetailLine(_)) | Some(Element::DetailRegion(_)) | Some(Element::TextNote(_)) | Some(Element::LegendComponent(_)) | Some(Element::AnnotationSymbol(_)) | Some(Element::ImageItem(_)) | Some(Element::ModelLine(_)) | Some(Element::RefPlane(_)) | Some(Element::WallFoundation(_)) | Some(Element::IsolatedFooting(_)) | Some(Element::SlabEdge(_)) | Some(Element::ModelText(_)) => details.push(id),
                 Some(Element::Wall(_)) => walls.push(id),
                 Some(Element::Floor(_)) => floors.push(id),
                 Some(Element::FamilyInstance(_)) => insts.push(id),
@@ -508,6 +508,7 @@ impl Document {
         let mut new_details: Vec<(Id,Element)> = vec![];
 
         // detail lines and regions are curves in their view: they carry the change as it is
+        let mut new_names: Vec<String> = vec![];
         for &id in &details {
             let e = match self.get(id) {
                 Some(Element::Room(r))=>{let mut r=r.clone();r.at=r.at.map(|p|x.apply(p));r.pinned=r.pinned&&!opt.copy;if opt.copy{r.ifc.guid=crate::element::new_ifc_guid();}Element::Room(r)},
@@ -564,6 +565,19 @@ impl Document {
                     if let Some(a) = &mut s.slope { a.tail = x.apply(a.tail); a.head = x.apply(a.head); }
                     if opt.copy { s.pinned = false; s.mark.clear(); s.ifc.guid = new_ifc_guid(); }
                     Element::Soffit(s)
+                }
+                // a scope box's centre carries the change and its turn follows; a mirror turns it the other way
+                Some(Element::ScopeBox(b)) => {
+                    let mut b = b.clone();
+                    b.centre = x.apply(b.centre);
+                    b.rotation_deg = if mirror { (2.0 * axis_deg - b.rotation_deg).rem_euclid(360.0) } else { (b.rotation_deg + turn).rem_euclid(360.0) };
+                    if opt.copy {
+                        b.pinned = false;
+                        let mut n = 1;
+                        b.name = loop { let c = format!("Scope Box {n}"); if !self.scope_boxes().iter().any(|(_, s)| s.name == c) && !new_names.contains(&c) { break c; } n += 1; };
+                        new_names.push(b.name.clone());
+                    }
+                    Element::ScopeBox(b)
                 }
                 Some(Element::Shaft(s)) => {
                     let mut s = s.clone();

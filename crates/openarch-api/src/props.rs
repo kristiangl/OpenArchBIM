@@ -395,7 +395,9 @@ pub fn view_props(d: &Document, id: Id, v: &View) -> Value {
             boolean("Annotation Crop", "crop.annotation_crop", v.crop.annotation_crop, v.crop.enabled),
             locked(dialog("View Range", "view_range", "Edit..."), inc(TemplateProp::ViewRange)),
             ro("Associated Level", v.level.and_then(|l| d.level(l)).map_or("", |l| l.name.as_str())),
-            ro("Scope Box", "None"),
+            select("Scope Box", std::iter::once(("None".to_string(), json!({ "scope_box": null }), v.scope_box.is_none()))
+                .chain(d.scope_boxes().into_iter().map(|(bid, b)| (b.name.clone(), json!({ "scope_box": bid, "crop": { "enabled": true } }), v.scope_box == Some(bid))))
+                .collect()),
             num("Column Symbolic Offset", "column_symbolic_offset_mm", v.column_symbolic_offset_mm, true),
             locked(enum_select("Depth Clipping", "settings.depth_clipping", &name_of(&s.depth_clipping), &[("no_clip", "No clip"), ("clip_with_line", "Clip with line"), ("clip_without_line", "Clip without line")]), inc(TemplateProp::DepthClipping)),
         ]));

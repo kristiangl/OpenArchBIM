@@ -271,6 +271,7 @@ const COMMANDS = {
   "v-template": () => Templates.manage(),
   "v-shortcuts": () => Shortcuts.open(),
   "v-camera": () => startCamera(),
+  "v-scopebox": () => startScopeBox(),
   "v-dup": () => duplicateView(),
   "v-dup-detail": () => duplicateView(curView(), "with_detailing"),
   "v-dup-dep": () => { const v = curView(); if (v && !canHaveDependents(v)) { setPrompt("Only plan views can have dependent views so far.", true); return; } duplicateView(v, "dependent"); },
@@ -2856,6 +2857,19 @@ async function startCamera() {
   if (!(await ensurePlan("A camera"))) return;
   Plan.setTool("camera");
 }
+// View > Scope Box: two corners in a plan. A plan view's Scope Box parameter then crops it to the box.
+async function startScopeBox() {
+  if (!(await ensurePlan("A scope box"))) return;
+  Plan.setTool("scopebox");
+}
+Plan.callbacks.addScopeBox = async (a, b) => {
+  const r = await run("add_scope_box", { a, b });
+  if (!r) return;
+  Plan.setTool("select");
+  await refresh();
+  app.selection = [r.id]; Plan.setSelection([r.id]); renderProperties(); updateRibbonContext();
+  setPrompt("Scope box made. Set a plan's Scope Box in its Properties to crop it to the box.");
+};
 Plan.callbacks.addCamera = async (eye, target) => {
   const r = await run("add_camera_view", { level_id: curLevelId(), eye, target });
   if (!r) return;

@@ -867,6 +867,7 @@ impl Document {
             Some(Element::Ceiling(c)) => c.pinned,
             Some(Element::Soffit(s)) => s.pinned,
             Some(Element::Shaft(s)) => s.pinned,
+            Some(Element::ScopeBox(s)) => s.pinned,
             Some(Element::Toposolid(t)) => t.pinned,
             Some(Element::ContourLabel(l)) => l.pinned,
             Some(Element::PropertyLine(p)) => p.pinned,
@@ -923,7 +924,7 @@ impl Document {
         let mut edits = vec![];
         for &id in ids {
             let mut e = match self.get(id) {
-                Some(e @ (Element::StructuralColumn(_) | Element::Beam(_) | Element::BeamSystem(_) | Element::Truss(_) | Element::Wall(_) | Element::Floor(_) | Element::Roof(_) | Element::FamilyInstance(_) | Element::ElevationMarker(_) | Element::Section(_) | Element::Level(_) | Element::Grid(_) | Element::GroupInstance(_) | Element::Room(_) | Element::RoomTag(_) | Element::RoomSeparation(_) | Element::RevisionCloud(_) | Element::RevisionTag(_) | Element::ElementTag(_) | Element::Ceiling(_) | Element::Soffit(_) | Element::Shaft(_) | Element::Toposolid(_) | Element::ContourLabel(_) | Element::PropertyLine(_) | Element::LineMarking(_) | Element::ParkingRow(_) | Element::Kerb(_) | Element::KerbRamp(_) | Element::CadImport(_) | Element::Stair(_) | Element::Railing(_) | Element::Ramp(_) | Element::Area(_) | Element::AreaTag(_) | Element::AreaBoundary(_) | Element::ColorFillLegend(_) | Element::LegendComponent(_) | Element::AnnotationSymbol(_) | Element::ImageItem(_) | Element::ModelLine(_) | Element::RefPlane(_) | Element::WallFoundation(_) | Element::IsolatedFooting(_) | Element::SlabEdge(_) | Element::ModelText(_))) => e.clone(),
+                Some(e @ (Element::StructuralColumn(_) | Element::Beam(_) | Element::BeamSystem(_) | Element::Truss(_) | Element::Wall(_) | Element::Floor(_) | Element::Roof(_) | Element::FamilyInstance(_) | Element::ElevationMarker(_) | Element::Section(_) | Element::Level(_) | Element::Grid(_) | Element::GroupInstance(_) | Element::Room(_) | Element::RoomTag(_) | Element::RoomSeparation(_) | Element::RevisionCloud(_) | Element::RevisionTag(_) | Element::ElementTag(_) | Element::Ceiling(_) | Element::Soffit(_) | Element::Shaft(_) | Element::ScopeBox(_) | Element::Toposolid(_) | Element::ContourLabel(_) | Element::PropertyLine(_) | Element::LineMarking(_) | Element::ParkingRow(_) | Element::Kerb(_) | Element::KerbRamp(_) | Element::CadImport(_) | Element::Stair(_) | Element::Railing(_) | Element::Ramp(_) | Element::Area(_) | Element::AreaTag(_) | Element::AreaBoundary(_) | Element::ColorFillLegend(_) | Element::LegendComponent(_) | Element::AnnotationSymbol(_) | Element::ImageItem(_) | Element::ModelLine(_) | Element::RefPlane(_) | Element::WallFoundation(_) | Element::IsolatedFooting(_) | Element::SlabEdge(_) | Element::ModelText(_))) => e.clone(),
                 _ => continue,
             };
             match &mut e {
@@ -945,6 +946,7 @@ impl Document {
                 Element::Ceiling(c)=>c.pinned=pinned,
                 Element::Soffit(s)=>s.pinned=pinned,
                 Element::Shaft(s)=>s.pinned=pinned,
+                Element::ScopeBox(s)=>s.pinned=pinned,
                 Element::Toposolid(t)=>t.pinned=pinned,
                 Element::ContourLabel(l)=>l.pinned=pinned,
                 Element::PropertyLine(p)=>p.pinned=pinned,

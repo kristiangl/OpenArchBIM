@@ -1003,6 +1003,24 @@ impl Document {
             for &id in ids {
                 match d.get(id).cloned() {
                     Some(Element::Level(_)) => d.delete_level(id)?,
+                    // views and grids on a scope box keep their place on their own crop and extents
+                    Some(Element::ScopeBox(_)) => {
+                        let views: Vec<(Id, crate::view::View)> = d.views().into_iter().filter(|(_, v)| v.scope_box == Some(id)).map(|(i, v)| (i, v.clone())).collect();
+                        let grids: Vec<(Id, crate::grid::Grid)> = d.iter().filter_map(|(i, e)| match e { Element::Grid(g) if g.scope_box == Some(id) => Some((i, g.clone())), _ => None }).collect();
+                        let crop = d.scope_box(id).map(|b| b.bounds());
+                        d.transact("Delete", |tx| {
+                            for (vid, mut v) in views {
+                                v.scope_box = None;
+                                if crop.is_some() { v.crop.region = crop; }
+                                tx.update(vid, Element::View(v))?;
+                            }
+                            for (gid, mut g) in grids {
+                                g.scope_box = None;
+                                tx.update(gid, Element::Grid(g))?;
+                            }
+                            tx.remove(id)
+                        })?
+                    }
                     // a callout's view goes with its callout; the section or elevation it looks along stays
                     Some(Element::Callout(_)) => {
                         if d.callout(id).is_some() {

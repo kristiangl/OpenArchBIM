@@ -106,6 +106,7 @@ pub mod soffit;
 pub mod roofextrude;
 pub mod shaft;
 pub mod dependent;
+pub mod scopebox;
 
 pub use doc::{Document, JoinChange, Tx};
 pub use element::*;
