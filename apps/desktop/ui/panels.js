@@ -330,9 +330,13 @@ async function renderProperties() {
       if (Number.isFinite(patch.offset)) app.roofExtOffset = patch.offset;
       renderProperties();
     } }, rows: [
-      { label: "Reference Level", kind: "select", value: (levels.find((l) => l.id === roofExtLevel()) || {}).name || "", options: levels.map((l) => ({ label: l.name, patch: { level: l.id }, on: l.id === roofExtLevel() })) },
+      { label: "Reference Level", kind: "select", value: (levels.find((l) => l.id === roofExtLevel()) || {}).name || "", options: levels.map((l) => ({ label: l.name, patch: { level: l.id }, selected: l.id === roofExtLevel() })) },
       { label: "Level Offset", kind: "number", raw: app.roofExtOffset || 0, value: String(app.roofExtOffset || 0), path: "offset" },
     ] });
+  } else if (tool === "sketch" && Sketch.kind === "shaft" && !Sketch.editingId) {
+    const tp = Shafts.placementProperties();
+    title = tp.title;
+    groups.push(...tp.groups);
   } else if (tool === "sketch" && Sketch.kind === "soffit" && !Sketch.editingId) {
     const tp = Soffits.placementProperties();
     types = tp.types; current = tp.current; onType = tp.onType; title = tp.title;

@@ -832,7 +832,7 @@ pub const MODEL_CATEGORIES: &[&str] = &[
     "Curtain Wall Mullions", "Data Devices", "Doors", "Electrical Equipment", "Electrical Fixtures", "Entourage", "Fire Alarm Devices",
     "Fire Protection", "Floors", "Food Service Equipment", "Furniture", "Furniture Systems", "Generic Models", "Hardscape",
     "Lighting Devices", "Lighting Fixtures", "Mass", "Mechanical Control Devices", "Mechanical Equipment", "Parking", "Planting",
-    "Plumbing Fixtures", "Project Base Point", "Railings", "Ramps", "Roofs", "Rooms", "Security Devices", "Signage", "Site",
+    "Plumbing Fixtures", "Project Base Point", "Railings", "Ramps", "Roofs", "Rooms", "Security Devices", "Shaft Openings", "Signage", "Site",
     "Specialty Equipment", "Stairs", "Structural Columns", "Structural Foundations", "Structural Framing", "Survey Point", "Topography",
     "Walls", "Windows",
 ];

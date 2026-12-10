@@ -1108,7 +1108,7 @@ impl Document {
                 continue;
             }
             let Some(surface) = self.floor_surface(fl) else { continue };
-            let loops: Vec<Vec<Point>> = fl.loops().iter().map(|l| crate::curve::loop_polygon(l, 20.0)).collect();
+            let loops: Vec<Vec<Point>> = fl.polygons(20.0);
             let rings: Vec<&[Point]> = loops.iter().filter(|l| l.len() >= 3).map(|l| l.as_slice()).collect();
             let ft = self.floor_type(fl.floor_type);
             let bands: Vec<(Option<&str>, f64, bool)> = match ft {
@@ -1205,14 +1205,14 @@ impl Document {
             }
         }
         // ---- ceilings and roof soffits: cut through their layers from the top down, as floors are; a basic ceiling as a thin band
-        let linings = self.ceilings().into_iter().map(|(id, c)| (id, self.ceiling_slab(c), &c.loops, self.ceiling_type(c.ceiling_type).map(|t| &t.layers), "Ceilings", None))
-            .chain(self.soffits().into_iter().map(|(id, s)| (id, self.soffit_slab(s), &s.loops, self.soffit_type(s.soffit_type).map(|t| &t.layers), "Roofs", Some("Soffits"))));
-        for (id, slab, c_loops, layers, category, subcat) in linings {
+        let linings = self.ceilings().into_iter().map(|(id, c)| (id, self.ceiling_slab(c), self.ceiling_type(c.ceiling_type).map(|t| &t.layers), "Ceilings", None))
+            .chain(self.soffits().into_iter().map(|(id, s)| (id, self.soffit_slab(s), self.soffit_type(s.soffit_type).map(|t| &t.layers), "Roofs", Some("Soffits"))));
+        for (id, slab, layers, category, subcat) in linings {
             if hidden(id) {
                 continue;
             }
             let Some(surface) = self.floor_surface(&slab) else { continue };
-            let loops: Vec<Vec<Point>> = c_loops.iter().map(|l| crate::curve::loop_polygon(l, 20.0)).collect();
+            let loops: Vec<Vec<Point>> = slab.polygons(20.0);
             let rings: Vec<&[Point]> = loops.iter().filter(|l| l.len() >= 3).map(|l| l.as_slice()).collect();
             let bands: Vec<(Option<&str>, f64, bool)> = match layers {
                 Some(ls) if !ls.is_empty() => ls.iter().map(|l| (Some(l.material.as_str()), l.thickness_mm, l.is_void)).collect(),

@@ -121,6 +121,7 @@ const COMMANDS = {
   "roof-fascia": () => startRoofSweep("fascia"),
   "roof-soffit": () => Soffits.startSketch(null),
   "roof-extrusion": () => startRoofExtrusion(),
+  shaft: () => Shafts.startSketch(null),
   "roof-gutter": () => startRoofSweep("gutter"),
   "det-line": () => { app.insulationOn = false; startDetailLines(null, "line"); },
   "ref-plane": () => RefPlanes.start(),
@@ -488,6 +489,8 @@ function currentContext() {
   if (cs) return cs;
   const sfs = Soffits.selectionContext();
   if (sfs) return sfs;
+  const shs = Shafts.selectionContext();
+  if (shs) return shs;
   const ts = Topo.selectionContext();
   if (ts) return ts;
   const pc = PropLines.selectionContext();
@@ -3766,10 +3769,11 @@ function sketchContext() {
     ];
   const detail = Sketch.kind === "detail" || Sketch.kind === "region";
   // annotation-like sketches (a revision cloud, room separation lines) draw lines only: no walls to pick, no slope
-  const plain = Sketch.kind === "revisioncloud" || Sketch.kind === "roomseparation" || Sketch.kind === "areaboundary";
+  const plain = Sketch.kind === "revisioncloud" || Sketch.kind === "roomseparation" || Sketch.kind === "areaboundary" || Sketch.kind === "shaft";
   const draw = Sketch.DRAW.filter((t) => !(detail || plain) || t.id !== "pick_walls").map((t) => ({ ...t, onclick: () => Sketch.setTool(t.id), on: cur === t.id }));
   const groups = [{ label: "Mode", items: modes }, { label: "Draw", items: draw }];
   if (Sketch.kind === "revisioncloud") groups.push(...Revisions.sketchGroups());
+  if (Sketch.kind === "shaft") groups.push(Shafts.sketchGroup());
 
   // Detail Line and the regions: no slope or span; a line style for new lines and the selected ones
   if (detail) {
@@ -3789,7 +3793,7 @@ function sketchContext() {
     groups.push({ label: ["ceiling", "soffit"].includes(Sketch.kind) ? "Slope" : "Slope and Span", items: Sketch.ANNOTATE.filter((t) => !["ceiling", "soffit"].includes(Sketch.kind) || !/span/i.test(t.id + t.label)).map((t) => ({ ...t, onclick: () => Sketch.setTool(t.id), on: cur === t.id })) });
   }
   if (Sketch.kind === "stairrun") groups.push(Stairs.roleGroup());
-  return { auto: true, key: `sketch:${Sketch.kind}:${Sketch.tool}:${Stairs.role()}`, title: Sketch.title || "Sketch", groups };
+  return { auto: true, key: `sketch:${Sketch.kind}:${Sketch.tool}:${Stairs.role()}:${Sketch.kind === "shaft" && Shafts.isSymbolic()}`, title: Sketch.title || "Sketch", groups };
 }
 const renderSketchRibbon = () => updateRibbonContext();
 
@@ -3916,6 +3920,7 @@ Sketch.callbacks.finish = async (o) => {
   if (o.kind === "roomseparation") return Spatial.finish(o);
   if (o.kind === "ceiling") return Ceilings.finish(o);
   if (o.kind === "soffit") return Soffits.finish(o);
+  if (o.kind === "shaft") return Shafts.finish(o);
   if (o.kind === "toposolid") return Topo.finish(o);
   if (o.kind === "propline") return PropLines.finish(o);
   if (o.kind === "linemark" || o.kind === "kerb") return Traffic.finish(o);

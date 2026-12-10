@@ -623,11 +623,14 @@ pub struct Floor {
     /// Split lines: pairs of indices into `points`; the top folds along each.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub split_lines: Vec<[usize; 2]>,
+    /// The rings of the shafts that cut the floor, kept up to date by `Document::shaft_plan`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub openings: Vec<Vec<Point>>,
 }
 
 impl Floor {
     pub fn new(floor_type: Id, level: Id, loops: Vec<Vec<crate::curve::Curve>>) -> Floor {
-        Floor { floor_type, level, boundary: vec![], loops, slope: None, span: None, offset_mm: 0.0, pinned: false, structural: false, room_bounding: true, points: vec![], split_lines: vec![] }
+        Floor { floor_type, level, boundary: vec![], loops, slope: None, span: None, offset_mm: 0.0, pinned: false, structural: false, room_bounding: true, points: vec![], split_lines: vec![], openings: vec![] }
     }
 
     /// The closed loops of the floor, whichever way it was stored.
@@ -643,8 +646,10 @@ impl Floor {
     }
 
     /// Each loop as a polygon, curves flattened to within `tol` mm.
+    /// Each loop as a polygon, curves flattened to within `tol` mm, with any shaft openings taken out.
     pub fn polygons(&self, tol: f64) -> Vec<Vec<Point>> {
-        self.loops().iter().map(|l| crate::curve::loop_polygon(l, tol)).collect()
+        let rings: Vec<Vec<Point>> = self.loops().iter().map(|l| crate::curve::loop_polygon(l, tol)).collect();
+        if self.openings.is_empty() { rings } else { crate::shape::difference(&rings, &self.openings) }
     }
 
     pub fn regions(&self, tol: f64) -> Vec<crate::geom::Region> {
@@ -787,6 +792,7 @@ pub enum Element {
     StackedWall(crate::stackwall::StackedWall),
     SoffitType(crate::soffit::SoffitType),
     Soffit(crate::soffit::Soffit),
+    Shaft(crate::shaft::Shaft),
 }
 
 impl Element {
@@ -856,6 +862,7 @@ impl Element {
             Element::StackedWall(_) => "StackedWall",
             Element::SoffitType(_) => "SoffitType",
             Element::Soffit(_) => "Soffit",
+            Element::Shaft(_) => "Shaft",
             Element::Family(_) => "Family",
             Element::FamilyType(_) => "FamilyType",
             Element::FamilyInstance(_) => "FamilyInstance",

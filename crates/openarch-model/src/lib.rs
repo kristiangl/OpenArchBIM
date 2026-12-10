@@ -104,6 +104,7 @@ pub mod purge;
 pub mod camera;
 pub mod soffit;
 pub mod roofextrude;
+pub mod shaft;
 
 pub use doc::{Document, JoinChange, Tx};
 pub use element::*;

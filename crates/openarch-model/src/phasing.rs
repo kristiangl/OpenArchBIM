@@ -226,6 +226,7 @@ pub fn is_phased(e: &Element) -> bool {
             | Element::Roof(_)
             | Element::Ceiling(_)
             | Element::Soffit(_)
+            | Element::Shaft(_)
             | Element::FamilyInstance(_)
             | Element::Stair(_)
             | Element::Ramp(_)
