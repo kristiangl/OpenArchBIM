@@ -1977,15 +1977,16 @@ impl Document {
                 items.push(it);
             }
         }
-        // ceilings seen edge on, as floors are (a basic ceiling, with no thickness, as a thin band)
-        for (id, c) in self.ceilings() {
+        // ceilings and roof soffits seen edge on, as floors are (a basic ceiling, with no thickness, as a thin band)
+        let linings = self.ceilings().into_iter().map(|(id, c)| (id, self.ceiling_slab(c), self.ceiling_thickness(c), &c.loops, "Ceilings", None))
+            .chain(self.soffits().into_iter().map(|(id, s)| (id, self.soffit_slab(s), self.soffit_thickness(s), &s.loops, "Roofs", Some("Soffits"))));
+        for (id, slab, thick, c_loops, category, subcat) in linings {
             if hidden(id) {
                 continue;
             }
-            let slab = self.ceiling_slab(c);
             let Some(surf) = self.floor_surface(&slab) else { continue };
-            let thick = self.ceiling_thickness(c).max(2.0);
-            let loops: Vec<Vec<Point>> = c.loops.iter().map(|l| crate::curve::loop_polygon(l, 20.0)).collect();
+            let thick = thick.max(2.0);
+            let loops: Vec<Vec<Point>> = c_loops.iter().map(|l| crate::curve::loop_polygon(l, 20.0)).collect();
             let depths = crate::curve::loop_depths(&loops);
             for (poly, depth) in loops.iter().zip(depths) {
                 if depth != 0 || poly.len() < 3 {
@@ -2014,7 +2015,7 @@ impl Document {
                     pts.push([*u, z]);
                     pts.push([*u, z - thick]);
                 }
-                items.push(ElevItem { id, category: "Ceilings", depth: dmin - 0.5, polys: vec![convex_hull_2d(pts)], lines: vec![], fill: [214, 212, 206], stroke: true, ..Default::default() });
+                items.push(ElevItem { id, category, sub: subcat.map(str::to_string), depth: dmin - 0.5, polys: vec![convex_hull_2d(pts)], lines: vec![], fill: [214, 212, 206], stroke: true, ..Default::default() });
             }
         }
         // kerbs, kerb ramps and wheel stops, structural members, and the doors and windows a section cuts: the faces

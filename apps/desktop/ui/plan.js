@@ -301,7 +301,7 @@ const Plan = (() => {
     out.push(...Callouts.elements(calloutHost()));
     for (const x of data.spots || []) { const h = Spots.hitRings(x); out.push({ id: x.id, kind: "spot", ring: h.ring, rings: h.rings, pinned: x.pinned, category: x.category, display: "normal" }); }
     // detail lines, regions and text notes (details.js); what a sketch holds is picked there instead
-    out.push(...Det.elements(), ...Spatial.elements(data, cam.s), ...Revisions.elements(data,cam.s), ...Tags.elements(data), ...Symbols.elements(data), ...Images.elements(data), ...RefPlanes.elements(data, cam.s), ...Foundations.elements(data), ...ModelText.elements(data), ...Ceilings.elements(data), ...Structure.elements(data), ...Topo.elements(data), ...Topo.labelElements(data), ...PropLines.elements(data), ...Cad.elements(data), ...Traffic.elements(data), ...Stairs.elements(data), ...Railings.elements(data), ...Ramps.elements(data), ...Areas.elements(data, cam.s), ...ColorFill.elements(data),
+    out.push(...Det.elements(), ...Spatial.elements(data, cam.s), ...Revisions.elements(data,cam.s), ...Tags.elements(data), ...Symbols.elements(data), ...Images.elements(data), ...RefPlanes.elements(data, cam.s), ...Foundations.elements(data), ...ModelText.elements(data), ...Ceilings.elements(data), ...Soffits.elements(data), ...Structure.elements(data), ...Topo.elements(data), ...Topo.labelElements(data), ...PropLines.elements(data), ...Cad.elements(data), ...Traffic.elements(data), ...Stairs.elements(data), ...Railings.elements(data), ...Ramps.elements(data), ...Areas.elements(data, cam.s), ...ColorFill.elements(data),
       ...(data.legend_components || []).map((c) => ({ id: c.id, kind: "legendcomp", ring: c.ring, pinned: c.pinned, display: "normal" })));
     const sp = data.site_points;
     if (sp) {
@@ -1742,6 +1742,7 @@ const Plan = (() => {
     // a reflected ceiling plan's ceilings, with their grids
     if (tag) tag({ cat: "Ceilings", sub: null, kind: "projection" });
     Ceilings.draw(ctx, data, toScreen, cam.s, sel);
+    Soffits.draw(ctx, data, toScreen, cam.s, sel);
     tag(null);
     if (tag) tag({ cat: "Stairs", sub: null, kind: "projection" });
     // with one of its runs or landings picked, the stair itself is drawn as usual and the part lit up

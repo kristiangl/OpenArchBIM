@@ -62,6 +62,8 @@ impl RoofEdge {
 pub enum RoofShape {
     /// Closed loops of edges. A loop inside another is an opening.
     Footprint { loops: Vec<Vec<RoofEdge>> },
+    /// An open profile run square to its work plane (Roof by Extrusion), roofextrude.rs.
+    Extrusion(crate::roofextrude::RoofExtrusion),
 }
 
 /// How the end of a rafter is cut at the eave (Rafter Cut).
@@ -140,6 +142,7 @@ impl Roof {
     pub fn loops(&self) -> &[Vec<RoofEdge>] {
         match &self.shape {
             RoofShape::Footprint { loops } => loops,
+            RoofShape::Extrusion(_) => &[],
         }
     }
 
@@ -453,6 +456,9 @@ impl Document {
     pub fn set_roof_sketch(&mut self, id: Id, edges: Vec<RoofEdge>) -> Result<(), String> {
         let Some(old) = self.roof(id).cloned() else { return Err("not a roof".into()) };
         self.refuse_pinned(&[id], "edited")?;
+        if matches!(old.shape, RoofShape::Extrusion(_)) {
+            return Err("A roof by extrusion is edited with Edit Profile.".into());
+        }
         let loops = self.check_roof_sketch(&edges)?;
         let mut r = old;
         if r.shaped() && loops.iter().flatten().any(|e| e.defines_slope) {
@@ -482,6 +488,8 @@ impl Document {
         let Some(old) = self.roof(id).cloned() else { return Err("not a roof".into()) };
         let mut patch = patch.clone();
         let slope = patch.as_object_mut().and_then(|o| o.remove("slope_deg")).and_then(|v| v.as_f64());
+        // Extrusion Start and Extrusion End of a roof by extrusion
+        let ext = ["extrusion_start_mm", "extrusion_end_mm"].map(|k| patch.as_object_mut().and_then(|o| o.remove(k)).and_then(|v| v.as_f64()));
         if let Some(o) = patch.as_object_mut() {
             // the footprint is edited in sketch mode
             o.remove("shape");
@@ -491,9 +499,17 @@ impl Document {
             if !(0.0..90.0).contains(&s) {
                 return Err("a slope has to be between 0 and 90 degrees".into());
             }
-            let RoofShape::Footprint { loops } = &mut new.shape;
+            let RoofShape::Footprint { loops } = &mut new.shape else { return Err("a roof by extrusion takes its slope from its profile".into()) };
             for e in loops.iter_mut().flatten().filter(|e| e.defines_slope) {
                 e.slope_deg = s;
+            }
+        }
+        if ext.iter().any(Option::is_some) {
+            let RoofShape::Extrusion(x) = &mut new.shape else { return Err("only a roof by extrusion has an extrusion start and end".into()) };
+            if let Some(v) = ext[0] { x.start_mm = v; }
+            if let Some(v) = ext[1] { x.end_mm = v; }
+            if !(x.start_mm.is_finite() && x.end_mm.is_finite()) || (x.end_mm - x.start_mm).abs() < 1.0 {
+                return Err("Extrusion Start and Extrusion End have to be apart.".into());
             }
         }
         if new == old {
@@ -524,6 +540,9 @@ impl Document {
     }
 
     fn roof_geometry_at(&self, r: &Roof, base_z: f64, cutoff: Option<f64>) -> Option<RoofGeometry> {
+        if let RoofShape::Extrusion(x) = &r.shape {
+            return crate::roofextrude::extrusion_geometry(x, base_z);
+        }
         // each loop as a polygon with the settings of every segment
         let mut polys: Vec<LoopPoly> = vec![];
         let mut first = 0;

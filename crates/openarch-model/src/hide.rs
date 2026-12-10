@@ -74,6 +74,7 @@ impl Document {
             Element::Roof(_) | Element::RoofSweep(_) => "Roofs",
             Element::StackedWall(_) => "Walls",
             Element::Ceiling(_) => "Ceilings",
+            Element::Soffit(_) => "Roofs",
             Element::Toposolid(_) | Element::ContourLabel(_) => "Topography",
             Element::PropertyLine(_) | Element::PropertyLineTag(_) => "Site",
             Element::LineMarking(_) | Element::ParkingRow(_) => "Parking",

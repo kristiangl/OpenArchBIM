@@ -27,6 +27,7 @@ mod rooms;
 mod revisions;
 mod tags;
 mod ceilings;
+mod soffits;
 mod phasing;
 mod designopt;
 mod sun;
@@ -337,6 +338,9 @@ impl Session {
             return r;
         }
         if let Some(r) = self.handle_foundations(method, p) {
+            return r;
+        }
+        if let Some(r) = self.handle_soffits(method, p) {
             return r;
         }
         if let Some(r) = self.handle_ceilings(method, p) {
@@ -2483,6 +2487,20 @@ impl Session {
                 let id = self.doc.add_roof_sketch(id_of(p, "type_id")?, id_of(p, "level_id")?, roof_edges_of(p, "edges")?)?;
                 Ok(json!({ "id": id }))
             }
+            // Roof by Extrusion: { type_id, level_id, offset_mm?, view_id, curves (the view's terms), start_mm?, end_mm? }
+            "add_roof_extrusion" => {
+                let extent = match (p["start_mm"].as_f64(), p["end_mm"].as_f64()) { (Some(a), Some(b)) => Some((a, b)), _ => None };
+                let id = self.doc.add_roof_extrusion(id_of(p, "type_id")?, id_of(p, "level_id")?, p["offset_mm"].as_f64().unwrap_or(0.0), id_of(p, "view_id")?, &curves_of(p, "curves")?, extent)?;
+                Ok(json!({ "id": id }))
+            }
+            "roof_extrusion_sketch" => {
+                let curves = self.doc.roof_extrusion_sketch(id_of(p, "id")?, id_of(p, "view_id")?)?;
+                Ok(json!({ "curves": curves.iter().map(describe_curve).collect::<Vec<_>>() }))
+            }
+            "set_roof_extrusion_sketch" => {
+                self.doc.set_roof_extrusion_sketch(id_of(p, "id")?, id_of(p, "view_id")?, &curves_of(p, "curves")?)?;
+                Ok(json!({}))
+            }
             "set_roof_sketch" => {
                 self.doc.set_roof_sketch(id_of(p, "id")?, roof_edges_of(p, "edges")?)?;
                 Ok(json!({}))
@@ -2800,6 +2818,7 @@ impl Session {
             "annotation_categories": ANNOTATION_CATEGORIES,
             "levels": d.levels().iter().map(|(id, l)| json!({ "id": id, "name": l.name, "elevation_mm": l.elevation_mm, "elevation": d.level_display_elevation(l), "building_story": l.building_story })).collect::<Vec<_>>(),
             "site_ids": { "base": SITE_BASE_ID, "survey": SITE_SURVEY_ID },
+            "extruded_roofs": d.roofs().into_iter().filter(|(_, r)| matches!(r.shape, openarch_model::roof::RoofShape::Extrusion(_))).map(|(id, _)| id).collect::<Vec<_>>(),
             "profiled_walls": d.iter().filter(|(_, e)| matches!(e, Element::Wall(w) if w.profile.is_some())).map(|(id, _)| id).collect::<Vec<_>>(),
             "attached_walls": d.iter().filter(|(_, e)| matches!(e, Element::Wall(w) if !w.top_attach.is_empty())).map(|(id, _)| id).collect::<Vec<_>>(),
             "wall_types": d.wall_types().iter().map(|(id, t)| json!({
@@ -2830,6 +2849,7 @@ impl Session {
             }).collect::<Vec<_>>(),
             "floor_types": d.floor_types().iter().map(|(id, t)| json!({ "id": id, "name": t.name, "thickness_mm": t.thickness_mm() })).collect::<Vec<_>>(),
             "area_schemes": d.area_schemes().iter().map(|(id, s)| json!({ "id": id, "name": s.name, "description": s.description, "rules": s.rules, "built_in": s.built_in, "has_areas": d.areas().iter().any(|(_, a)| d.scheme_of_area(a) == Some(*id)) })).collect::<Vec<_>>(),
+            "soffit_types": d.soffit_types().iter().map(|(id, t)| json!({ "id": id, "name": t.name, "thickness_mm": t.thickness_mm() })).collect::<Vec<_>>(),
             "ceiling_types": d.ceiling_types().iter().map(|(id, t)| json!({ "id": id, "name": t.name, "thickness_mm": t.thickness_mm(), "grid": t.grid })).collect::<Vec<_>>(),
             "structural_types": structural::types(d),
             "toposolid_types": d.toposolid_types().iter().map(|(id, t)| json!({ "id": id, "name": t.name, "thickness_mm": t.thickness_mm() })).collect::<Vec<_>>(),
@@ -3262,6 +3282,7 @@ impl Session {
                         "marks": g.marks.iter().map(|m| json!({ "at": pt(&m.at), "up": m.up, "deg": m.deg })).collect::<Vec<_>>(),
                         "top": g.top_z, "base": g.base_z, "flat": !g.flat.is_empty() && g.faces.is_empty(),
                         "shape_points": r.points.iter().map(|q| [q.x, q.y, q.z]).collect::<Vec<_>>(), "lines": r.split_lines, "pitched": r.has_slope_edges(),
+                        "extrusion": matches!(r.shape, openarch_model::roof::RoofShape::Extrusion(_)),
                     }));
                 }
                 _ => {}
@@ -3400,6 +3421,7 @@ impl Session {
         if let Some(o) = out.as_object_mut() {
             if let Some(rooms)=rooms::drawing(d,vid).as_object(){o.extend(rooms.clone());}
             if let Some(c) = ceilings::drawing(d, vid).as_object() { o.extend(c.clone()); }
+            if let Some(c) = soffits::drawing(d, vid).as_object() { o.extend(c.clone()); }
             if let Some(t) = topo::drawing(d, vid).as_object() { o.extend(t.clone()); }
             if let Some(t) = propline::drawing(d, vid).as_object() { o.extend(t.clone()); }
             if let Some(t) = cad::drawing(d, vid).as_object() { o.extend(t.clone()); }
@@ -3439,7 +3461,7 @@ impl Session {
             "display": { "isolated": false, "reveal": false, "revealed": [], "temporary": false },
             "walls": [], "curtains": [], "floors": [], "roofs": [], "roof_sweeps": [], "inserts": [], "markers": [], "marker_family": null, "site_points": null,
             "sections": [], "section_family": null, "section_tail_family": null, "grids": [], "dimensions": [], "spots": [], "wall_groups": [],
-            "cad_imports": [], "ceilings": [], "color_fills": [], "color_legends": [], "color_location": "background", "contour_labels": [],
+            "cad_imports": [], "ceilings": [], "soffits": [], "color_fills": [], "color_legends": [], "color_location": "background", "contour_labels": [],
             "property_lines": [], "railings": [], "ramps": [], "room_separators": [], "room_tags": [], "rooms": [], "stairs": [],
             "structure": [], "toposolids": [], "traffic": [], "element_tags": [], "revision_clouds": [], "revision_tags": [],
             "line_patterns": graphics::line_pattern_defs(d), "fill_patterns": graphics::fill_pattern_defs(d),
@@ -3552,7 +3574,8 @@ impl Session {
                 Element::Floor(f) if shown("Floors") => Some(("Floor", mesh::floor_layer_meshes(d, f))),
                 Element::Roof(r) if shown("Roofs") => Some(("Roof", mesh::roof_layer_meshes(d, r))),
                 Element::Ceiling(c) if shown("Ceilings") => Some(("Ceiling", mesh::ceiling_layer_meshes(d, c))),
-                Element::Floor(_) | Element::Roof(_) | Element::Ceiling(_) => continue,
+                Element::Soffit(s) if shown("Roofs") => Some(("Roof", mesh::soffit_layer_meshes(d, s))),
+                Element::Floor(_) | Element::Roof(_) | Element::Ceiling(_) | Element::Soffit(_) => continue,
                 _ => None,
             };
             if let Some((kind, parts)) = slab {
@@ -3786,6 +3809,7 @@ impl Session {
             Element::RoomTag(t) => Ok(self.room_tag_props(id,t)),
             Element::ElementTag(t) => Ok(self.tag_props(id, t)),
             Element::Ceiling(c) => Ok(self.ceiling_props(id, c)),
+            Element::Soffit(s) => Ok(self.soffit_props(id, s)),
             Element::Toposolid(t) => Ok(self.toposolid_props(id, t)),
             Element::ContourLabel(l) => Ok(self.contour_label_props(id, l)),
             Element::PropertyLine(pl) => Ok(self.property_line_props(id, pl)),
@@ -3884,7 +3908,7 @@ impl Session {
                 v["family_id"] = json!(t.family);
                 v
             }
-            Element::WallType(_) | Element::FloorType(_) | Element::RoofType(_) | Element::CeilingType(_) | Element::ToposolidType(_) => props::sys_type_props(d, id)?,
+            Element::WallType(_) | Element::FloorType(_) | Element::RoofType(_) | Element::CeilingType(_) | Element::ToposolidType(_) | Element::SoffitType(_) => props::sys_type_props(d, id)?,
             Element::WallFoundationType(t) => foundations::foundation_type_props(d, id, t),
             Element::RoofSweepType(t) => roofsweeps::type_props(d, id, t),
             Element::StackedWallType(t) => stackwalls::type_props(d, id, t),

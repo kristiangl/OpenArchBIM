@@ -122,6 +122,7 @@ impl Document {
             Element::Wall(w) => self.wall_polygons().remove(&id).unwrap_or_else(|| vec![w.start, w.end]),
             Element::Floor(f) => f.loops.iter().flat_map(|l| crate::curve::loop_polygon(l, 50.0)).collect(),
             Element::Ceiling(c) => c.loops.iter().flat_map(|l| crate::curve::loop_polygon(l, 50.0)).collect(),
+            Element::Soffit(s) => s.loops.iter().flat_map(|l| crate::curve::loop_polygon(l, 50.0)).collect(),
             Element::Roof(r) => self.roof_geometry(r).map(|g| g.regions.iter().flat_map(|g| g.outer.clone()).collect()).unwrap_or_default(),
             Element::FamilyInstance(_) => {
                 let f = self.instance_frame(id)?;

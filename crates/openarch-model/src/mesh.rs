@@ -320,6 +320,11 @@ pub fn ceiling_layer_meshes(doc: &Document, c: &crate::ceiling::Ceiling) -> Vec<
     slab_layer_meshes(doc, &c.as_slab(ty.thickness_mm()), &ty.layers, ty.layers.last())
 }
 
+pub fn soffit_layer_meshes(doc: &Document, s: &crate::soffit::Soffit) -> Vec<(Option<String>, Vec<f32>)> {
+    let Some(ty) = doc.soffit_type(s.soffit_type) else { return vec![] };
+    slab_layer_meshes(doc, &s.as_slab(ty.thickness_mm()), &ty.layers, ty.layers.last())
+}
+
 /// Each layer of a slab (top first) as a solid of its own; with fewer than two layers that have a thickness, the
 /// whole slab in the one layer's material (or `whole`'s).
 fn slab_layer_meshes(doc: &Document, f: &Floor, layers: &[crate::element::Layer], whole: Option<&crate::element::Layer>) -> Vec<(Option<String>, Vec<f32>)> {

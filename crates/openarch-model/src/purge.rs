@@ -34,6 +34,7 @@ fn purge_kind(e: &Element) -> Option<(&'static str, bool)> {
         Element::FloorType(_) => ("Floor Types", true),
         Element::RoofType(_) => ("Roof Types", true),
         Element::CeilingType(_) => ("Ceiling Types", true),
+        Element::SoffitType(_) => ("Soffit Types", true),
         Element::ToposolidType(_) => ("Toposolid Types", true),
         Element::StairType(_) => ("Stair Types", true),
         Element::RailingType(_) => ("Railing Types", true),

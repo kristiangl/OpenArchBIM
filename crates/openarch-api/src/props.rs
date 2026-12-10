@@ -233,19 +233,33 @@ pub fn roof_props(d: &Document, id: Id, r: &openarch_model::roof::Roof) -> Value
         (true, None) => ro("Slope (degrees)", "*Varies*"),
         (false, _) => ro("Slope (degrees)", ""),
     };
+    let constraints = match &r.shape {
+        // a roof by extrusion: its work plane, reference level and offset, and the run of the extrusion
+        openarch_model::roof::RoofShape::Extrusion(x) => vec![
+            ro("Work Plane", x.work_plane.and_then(|v| d.view(v)).map_or("<not associated>".to_string(), |v| format!("{}: {}", kind_label(v.view_kind), v.name))),
+            level_select(d, "Reference Level", "level", r.level, !r.pinned),
+            num("Level Offset", "base_offset_mm", r.base_offset_mm, !r.pinned),
+            num("Extrusion Start", "extrusion_start_mm", x.start_mm, !r.pinned),
+            num("Extrusion End", "extrusion_end_mm", x.end_mm, !r.pinned),
+            boolean("Room Bounding", "room_bounding", r.room_bounding, true),
+            boolean("Pinned", "pinned", r.pinned, true),
+        ],
+        _ => vec![
+            level_select(d, "Base Level", "level", r.level, !r.pinned),
+            boolean("Room Bounding", "room_bounding", r.room_bounding, true),
+            num("Base Offset From Level", "base_offset_mm", r.base_offset_mm, true),
+            select("Cutoff Level", level_opts),
+            num("Cutoff Offset", "cutoff_offset_mm", r.cutoff_offset_mm, r.cutoff_level.is_some()),
+            boolean("Pinned", "pinned", r.pinned, true),
+        ],
+    };
+    let extruded = matches!(r.shape, openarch_model::roof::RoofShape::Extrusion(_));
     json!({
-        "id": id, "kind": "Roof", "type_id": r.roof_type, "type_label": "Roof",
+        "id": id, "kind": "Roof", "type_id": r.roof_type, "type_label": "Roof", "extrusion": extruded,
         "title": format!("Roof: {}", t.map_or("?", |t| t.name.as_str())),
         "target": { "method": "patch_roof", "id": id },
         "groups": [
-            group("Constraints", vec![
-                level_select(d, "Base Level", "level", r.level, !r.pinned),
-                boolean("Room Bounding", "room_bounding", r.room_bounding, true),
-                num("Base Offset From Level", "base_offset_mm", r.base_offset_mm, true),
-                select("Cutoff Level", level_opts),
-                num("Cutoff Offset", "cutoff_offset_mm", r.cutoff_offset_mm, r.cutoff_level.is_some()),
-                boolean("Pinned", "pinned", r.pinned, true),
-            ]),
+            group("Constraints", constraints),
             group("Construction", vec![
                 select("Rafter Cut", cut_opts),
                 num("Fascia Depth", "fascia_depth_mm", r.fascia_depth_mm, true),
@@ -685,6 +699,7 @@ pub fn sys_type_props(d: &Document, id: Id) -> Res {
         Some(Element::RoofType(t)) => (&t.name, &t.coarse_fill, &t.info),
         Some(Element::CeilingType(t)) => (&t.name, &t.coarse_fill, &t.info),
         Some(Element::ToposolidType(t)) => (&t.name, &t.coarse_fill, &t.info),
+        Some(Element::SoffitType(t)) => (&t.name, &t.coarse_fill, &t.info),
         _ => unreachable!(),
     };
     let v = assembly_values(d, layers);
@@ -700,6 +715,7 @@ pub fn sys_type_props(d: &Document, id: Id) -> Res {
         SysKind::Roof => d.roof_types().iter().map(|(i, t)| json!({ "id": i, "name": t.name })).collect(),
         SysKind::Ceiling => d.ceiling_types().iter().map(|(i, t)| json!({ "id": i, "name": t.name })).collect(),
         SysKind::Toposolid => d.toposolid_types().iter().map(|(i, t)| json!({ "id": i, "name": t.name })).collect(),
+        SysKind::Soffit => d.soffit_types().iter().map(|(i, t)| json!({ "id": i, "name": t.name })).collect(),
     };
     let mut wall_extra = json!(null);
     match d.get(id) {

@@ -53,7 +53,7 @@ Families and the file
 
 ## What is planned
 
-- Roofs by extrusion and by face, plus soffits, fascias and gutters
+- Roofs by face, dormers and roof openings
 - Linked models in the app, on top of the engine already built for large masterplans
 - Scope boxes and work planes on faces
 - Render export
@@ -101,7 +101,7 @@ then open http://127.0.0.1:8765. Windows previews use the Explorer file picker; 
 
 Selecting a section line shows its view properties. Edit Type selects a Section Tag; Marker Type Properties edits or duplicates its head and tail symbol choices. Elevation view types similarly select an Elevation Mark. Section end grips lengthen or shorten along the current cut plane, with a perpendicular range box throughout the drag; Align and Rotate can change its angle. New projects include separate Section Head and Section Tail families, anchored where their reference planes cross. The editable source families are in `crates/openarch-model/families`. Existing project families keep their saved artwork and type choices.
 
-Project files change format as features are added (format 40 at the time of writing). Older projects are upgraded on opening, but earlier app builds cannot open files saved by newer ones. File compatibility will settle before the first alpha.
+Project files change format as features are added (format 42 at the time of writing). Older projects are upgraded on opening, but earlier app builds cannot open files saved by newer ones. File compatibility will settle before the first alpha.
 
 For a key schedule, choose Schedule keys in New Schedule, select a category and name the key selector. Add instance fields or use Add Parameter for a project/shared parameter. Insert Data Row creates a key; edit its values, then assign it to elements in Properties or an ordinary schedule. Set the selector to (none) to unlock the values while keeping them.
 
@@ -113,7 +113,11 @@ Join Geometry: Modify > Join > Join Geometry, then pick two overlapping elements
 
 Section box: tick Section Box in a 3D view's Properties to cut the model back to a box, which starts round the whole model. Drag the arrows on its faces to move them in or out, or type its extents and rotation in Properties. Modify > Selection Box (BX) boxes the selected elements in the 3D view. Where the box cuts through an element the cut face is closed over. Unticking Section Box keeps the box for next time.
 
-Fascias and gutters: Architecture > Roof > Roof: Fascia or Roof: Gutter, then pick the roof eaves in a plan. Each edge picked runs the same profile on, mitred at the corners; picking an edge again takes it off, and Esc finishes. A selected one has Add/Remove Segments to change its edges later. Size, profile and material are on the type, offsets and flips on the instance. A gutter sits outside the fascia. They show in plans, elevations, sections and 3D. Soffits are not built yet.
+Fascias and gutters: Architecture > Roof > Roof: Fascia or Roof: Gutter, then pick the roof eaves in a plan. Each edge picked runs the same profile on, mitred at the corners; picking an edge again takes it off, and Esc finishes. A selected one has Add/Remove Segments to change its edges later. Size, profile and material are on the type, offsets and flips on the instance. A gutter sits outside the fascia. They show in plans, elevations, sections and 3D.
+
+Roof by extrusion: open an elevation or section, pick Architecture > Roof > Roof by Extrusion, and sketch the top of the roof as an open chain of lines or arcs. Finish runs it into the view over the depth of the walls, with a 300 overhang at each end; Extrusion Start and Extrusion End in Properties change that. The profile keeps its heights from the Reference Level plus Level Offset (the highest level by default), so moving the level moves the roof. A selected one has Edit Profile, which reopens the profile in a view parallel to it. Fascias and gutters cannot be picked on these roofs yet.
+
+Soffits: Architecture > Roof > Roof: Soffit, then sketch the boundary as one or more closed loops (an inner loop leaves a hole, so a strip round the eaves is an outer and an inner loop). The underside sits at Height Offset From Level (2550 by default), and a slope arrow tilts it. Soffit types are a layer assembly built up from the underside, edited in Edit Type like a ceiling's. A floor plan shows soffits dashed overhead and a reflected ceiling plan shows them from below; elevations, sections and 3D show them in Roofs: Soffits. Edit Boundary changes a placed one.
 
 Stacked walls: pick a Stacked Wall type in the wall tool's Type Selector and draw as usual. The type's Edit Structure lists its walls top first, each a basic wall type with a height, an offset and a flip; one is Variable and takes the height the others leave. Picking any of its walls shows the stacked wall's Properties, and moving, copying or deleting one does the same to the whole stack. Break Up (on the Modify tab with one selected) turns its walls into walls of their own, and giving one a basic type does the same. A starter type, Brick Veneer on Block Base, is in new projects.
 

@@ -1204,17 +1204,18 @@ impl Document {
                 if !it.polys.is_empty() { out.push(it); }
             }
         }
-        // ---- ceilings: cut through their layers from the top down, as floors are; a basic ceiling as a thin band
-        for (id, c) in self.ceilings() {
+        // ---- ceilings and roof soffits: cut through their layers from the top down, as floors are; a basic ceiling as a thin band
+        let linings = self.ceilings().into_iter().map(|(id, c)| (id, self.ceiling_slab(c), &c.loops, self.ceiling_type(c.ceiling_type).map(|t| &t.layers), "Ceilings", None))
+            .chain(self.soffits().into_iter().map(|(id, s)| (id, self.soffit_slab(s), &s.loops, self.soffit_type(s.soffit_type).map(|t| &t.layers), "Roofs", Some("Soffits"))));
+        for (id, slab, c_loops, layers, category, subcat) in linings {
             if hidden(id) {
                 continue;
             }
-            let slab = self.ceiling_slab(c);
             let Some(surface) = self.floor_surface(&slab) else { continue };
-            let loops: Vec<Vec<Point>> = c.loops.iter().map(|l| crate::curve::loop_polygon(l, 20.0)).collect();
+            let loops: Vec<Vec<Point>> = c_loops.iter().map(|l| crate::curve::loop_polygon(l, 20.0)).collect();
             let rings: Vec<&[Point]> = loops.iter().filter(|l| l.len() >= 3).map(|l| l.as_slice()).collect();
-            let bands: Vec<(Option<&str>, f64, bool)> = match self.ceiling_type(c.ceiling_type) {
-                Some(t) if !t.layers.is_empty() => t.layers.iter().map(|l| (Some(l.material.as_str()), l.thickness_mm, l.is_void)).collect(),
+            let bands: Vec<(Option<&str>, f64, bool)> = match layers {
+                Some(ls) if !ls.is_empty() => ls.iter().map(|l| (Some(l.material.as_str()), l.thickness_mm, l.is_void)).collect(),
                 _ => vec![(None, 2.0, false)],
             };
             for cut in sl.cuts(&rings, sl.plane + PLANE_EPS) {
@@ -1227,12 +1228,12 @@ impl Document {
                         continue;
                     }
                     let poly = vec![[cut.u0, t0 - lo], [cut.u1, t1 - lo], [cut.u1, t1 - hi], [cut.u0, t0 - hi]];
-                    out.push(ElevItem { id, category: "Ceilings", depth: -1.0 + 0.002, polys: vec![poly], fill: mat.map_or([200, 200, 196], shade), cut: true, material: mat.map(str::to_string), ..Default::default() });
+                    out.push(ElevItem { id, category, sub: subcat.map(str::to_string), depth: -1.0 + 0.002, polys: vec![poly], fill: mat.map_or([200, 200, 196], shade), cut: true, material: mat.map(str::to_string), ..Default::default() });
                 }
             }
             if far_wanted {
                 let (top, thick) = (surface.base, bands.iter().map(|b| b.1).sum::<f64>());
-                self.far_outline(sl, &rings, id, "Ceilings", top - thick, top, far_lines);
+                self.far_outline(sl, &rings, id, category, top - thick, top, far_lines);
             }
         }
         // ---- toposolids: the ground's profile with its layers below

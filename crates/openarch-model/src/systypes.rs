@@ -18,6 +18,7 @@ pub enum SysKind {
     Roof,
     Ceiling,
     Toposolid,
+    Soffit,
 }
 
 impl SysKind {
@@ -29,6 +30,7 @@ impl SysKind {
             SysKind::Roof => "Basic Roof",
             SysKind::Ceiling => "Compound Ceiling",
             SysKind::Toposolid => "Toposolid",
+            SysKind::Soffit => "Roof Soffit",
         }
     }
 
@@ -47,6 +49,7 @@ impl SysKind {
             SysKind::Roof => "roof",
             SysKind::Ceiling => "ceiling",
             SysKind::Toposolid => "toposolid",
+            SysKind::Soffit => "soffit",
         }
     }
 }
@@ -197,6 +200,7 @@ impl Document {
             Element::RoofType(_) => Some(SysKind::Roof),
             Element::CeilingType(_) => Some(SysKind::Ceiling),
             Element::ToposolidType(_) => Some(SysKind::Toposolid),
+            Element::SoffitType(_) => Some(SysKind::Soffit),
             _ => None,
         }
     }
@@ -209,6 +213,7 @@ impl Document {
             Element::RoofType(t) => Some(&t.layers),
             Element::CeilingType(t) => Some(&t.layers),
             Element::ToposolidType(t) => Some(&t.layers),
+            Element::SoffitType(t) => Some(&t.layers),
             _ => None,
         }
     }
@@ -222,6 +227,7 @@ impl Document {
                     (SysKind::Roof, Element::RoofType(t)) => t.name == name,
                     (SysKind::Ceiling, Element::CeilingType(t)) => t.name == name,
                     (SysKind::Toposolid, Element::ToposolidType(t)) => t.name == name,
+                    (SysKind::Soffit, Element::SoffitType(t)) => t.name == name,
                     _ => false,
                 }
         })
@@ -313,6 +319,7 @@ impl Document {
                 }
                 Element::ToposolidType(n)
             }
+            Element::SoffitType(t) => Element::SoffitType(apply_patch(t, patch)?),
             _ => unreachable!(),
         };
         if new == old {
@@ -324,6 +331,7 @@ impl Document {
             Element::RoofType(t) => (&t.name, &t.layers),
             Element::CeilingType(t) => (&t.name, &t.layers),
             Element::ToposolidType(t) => (&t.name, &t.layers),
+            Element::SoffitType(t) => (&t.name, &t.layers),
             _ => unreachable!(),
         };
         if name.trim().is_empty() {
@@ -342,6 +350,7 @@ impl Document {
             SysKind::Roof => "Change roof type",
             SysKind::Ceiling => "Change ceiling type",
             SysKind::Toposolid => "Change toposolid type",
+            SysKind::Soffit => "Change soffit type",
         };
         self.transact(label, |tx| tx.update(id, new))
     }
@@ -374,6 +383,7 @@ impl Document {
             }),
             Element::CeilingType(t) => Element::CeilingType(crate::ceiling::CeilingType { name: name.into(), ..t }),
             Element::ToposolidType(t) => Element::ToposolidType(crate::topo::ToposolidType { name: name.into(), ..t }),
+            Element::SoffitType(t) => Element::SoffitType(crate::soffit::SoffitType { name: name.into(), ..t }),
             _ => unreachable!(),
         };
         self.transact("Duplicate type", |tx| Ok(tx.add(e)))
@@ -399,6 +409,7 @@ impl Document {
                 | Element::RoofType(_)
                 | Element::CeilingType(_)
                 | Element::ToposolidType(_)
+                | Element::SoffitType(_)
                 | Element::FamilyType(_)
                 | Element::GridType(_)
                 | Element::LevelType(_)

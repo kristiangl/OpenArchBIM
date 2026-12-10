@@ -51,7 +51,7 @@ impl Document {
     pub fn can_join_geometry(&self, id: Id) -> bool {
         match self.get(id) {
             Some(Element::Wall(w)) => self.curtain_of(w).is_none(),
-            Some(Element::Floor(_) | Element::Roof(_) | Element::Ceiling(_) | Element::StructuralColumn(_) | Element::Beam(_) | Element::WallFoundation(_) | Element::IsolatedFooting(_) | Element::SlabEdge(_)) => true,
+            Some(Element::Floor(_) | Element::Roof(_) | Element::Ceiling(_) | Element::Soffit(_) | Element::StructuralColumn(_) | Element::Beam(_) | Element::WallFoundation(_) | Element::IsolatedFooting(_) | Element::SlabEdge(_)) => true,
             _ => false,
         }
     }

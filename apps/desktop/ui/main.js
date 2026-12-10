@@ -119,6 +119,8 @@ const COMMANDS = {
   floor: () => startFloorSketch(null),
   roof: () => startRoofSketch(null),
   "roof-fascia": () => startRoofSweep("fascia"),
+  "roof-soffit": () => Soffits.startSketch(null),
+  "roof-extrusion": () => startRoofExtrusion(),
   "roof-gutter": () => startRoofSweep("gutter"),
   "det-line": () => { app.insulationOn = false; startDetailLines(null, "line"); },
   "ref-plane": () => RefPlanes.start(),
@@ -356,7 +358,7 @@ function editBoundaryTarget() {
   const info = Plan.selectionInfo();
   for (const [cat, ed] of Object.entries(BOUNDARY_EDITORS)) {
     // fascias and gutters are in Roofs too but have no footprint
-    if (info[cat] && info[cat].length === 1 && Plan.kindOf(info[cat][0]) !== "roofsweep") { const id = info[cat][0]; return { label: ed.label, run: () => ed.run(id) }; }
+    if (info[cat] && info[cat].length === 1 && !["roofsweep", "soffit"].includes(Plan.kindOf(info[cat][0])) && !(app.info.extruded_roofs || []).includes(info[cat][0])) { const id = info[cat][0]; return { label: ed.label, run: () => ed.run(id) }; }
   }
   return null;
 }
@@ -484,6 +486,8 @@ function currentContext() {
   if (ms) return ms;
   const cs = Ceilings.selectionContext();
   if (cs) return cs;
+  const sfs = Soffits.selectionContext();
+  if (sfs) return sfs;
   const ts = Topo.selectionContext();
   if (ts) return ts;
   const pc = PropLines.selectionContext();
@@ -523,6 +527,10 @@ function currentContext() {
     return { auto: true, key: `stack:${id}`, title: "Walls", groups: [
       { label: "Stacked Wall", items: [{ label: "Break Up", icon: "splitSegment", big: true, onclick: () => breakUpStack(id) }] } ] };
   }
+  // a roof by extrusion: Edit Profile reopens its profile in a view parallel to it
+  const rx = roofExtTarget();
+  if (rx != null) return { auto: true, key: `roofext:${rx}`, title: "Roofs", groups: [
+    { label: "Mode", items: [{ label: "Edit Profile", icon: "editProfile", big: true, onclick: () => startRoofExtrusionEdit(rx) }] } ] };
   const b = editBoundaryTarget();
   if (b) return { auto: true, key: `boundary:${b.label}:${app.selection[0]}`, title: b.label.replace(/^Edit /, ""), groups: [
     { label: "Mode", items: [{ label: b.label, icon: "editBoundary", onclick: b.run }] } ] };
@@ -958,7 +966,7 @@ function renderTree() {
       byCat.set("Floors", [{ name: "Floor", children: app.info.floor_types.map(typeLeaf) }]);
       if ((app.info.ceiling_types || []).length) byCat.set("Ceilings", [{ name: "Compound Ceiling", children: app.info.ceiling_types.map(typeLeaf) }]);
       if ((app.info.toposolid_types || []).length) byCat.set("Topography", [{ name: "Toposolid", children: app.info.toposolid_types.map(typeLeaf) }]);
-      byCat.set("Roofs", [{ name: "Basic Roof", children: app.info.roof_types.map(typeLeaf) }]);
+      byCat.set("Roofs", [{ name: "Basic Roof", children: app.info.roof_types.map(typeLeaf) }, ...((app.info.soffit_types || []).length ? [{ name: "Roof Soffit", children: app.info.soffit_types.map(typeLeaf) }] : [])]);
       byCat.set("Walls", [{ name: "Basic Wall", children: app.info.wall_types.filter((t) => !t.stacked).map(typeLeaf) }, ...(app.info.wall_types.some((t) => t.stacked) ? [{ name: "Stacked Wall", children: app.info.wall_types.filter((t) => t.stacked).map(typeLeaf) }] : [])]);
       if ((app.info.stair_types || []).length) byCat.set("Stairs", [{ name: "Stair", children: app.info.stair_types.map(typeLeaf) }]);
       if ((app.info.railing_types || []).length) byCat.set("Railings", [{ name: "Railing", children: app.info.railing_types.map(typeLeaf) }]);
@@ -1081,6 +1089,7 @@ async function createSimilar() {
     case "Floor": if (t != null) app.floorTypeId = t; return go("floor");
     case "Roof": if (t != null) app.roofTypeId = t; return go("roof");
     case "Ceiling": if (t != null) app.ceilingTypeId = t; return go("ceiling");
+    case "Soffit": if (t != null) app.soffitTypeId = t; return go("roof-soffit");
     case "FamilyInstance":
       if (cat === "Doors") { app.doorTypeId = t; return go("door"); }
       if (cat === "Windows") { app.windowTypeId = t; return go("window"); }
@@ -3777,7 +3786,7 @@ function sketchContext() {
     groups.push({ label: "Line Style", items: [{ big: true, node: el("div", { className: "rb-select" }, [s]) }] });
   } else if (!Sketch.isRoof && !plain && Sketch.kind !== "toposolid") {
     // a ceiling slopes like a floor; it has no span direction
-    groups.push({ label: Sketch.kind === "ceiling" ? "Slope" : "Slope and Span", items: Sketch.ANNOTATE.filter((t) => Sketch.kind !== "ceiling" || !/span/i.test(t.id + t.label)).map((t) => ({ ...t, onclick: () => Sketch.setTool(t.id), on: cur === t.id })) });
+    groups.push({ label: ["ceiling", "soffit"].includes(Sketch.kind) ? "Slope" : "Slope and Span", items: Sketch.ANNOTATE.filter((t) => !["ceiling", "soffit"].includes(Sketch.kind) || !/span/i.test(t.id + t.label)).map((t) => ({ ...t, onclick: () => Sketch.setTool(t.id), on: cur === t.id })) });
   }
   if (Sketch.kind === "stairrun") groups.push(Stairs.roleGroup());
   return { auto: true, key: `sketch:${Sketch.kind}:${Sketch.tool}:${Stairs.role()}`, title: Sketch.title || "Sketch", groups };
@@ -3906,6 +3915,7 @@ Sketch.callbacks.finish = async (o) => {
   if (o.kind === "revisioncloud") return Revisions.finish(o);
   if (o.kind === "roomseparation") return Spatial.finish(o);
   if (o.kind === "ceiling") return Ceilings.finish(o);
+  if (o.kind === "soffit") return Soffits.finish(o);
   if (o.kind === "toposolid") return Topo.finish(o);
   if (o.kind === "propline") return PropLines.finish(o);
   if (o.kind === "linemark" || o.kind === "kerb") return Traffic.finish(o);
@@ -3914,6 +3924,7 @@ Sketch.callbacks.finish = async (o) => {
   if (o.kind === "areaboundary") return Areas.finish(o);
   if (o.kind === "region") return finishRegion(o);
   if (o.kind === "profile") return finishProfile(o);
+  if (o.kind === "roofext") return finishRoofExtrusion(o);
   const roof = o.kind === "roof";
   const r = roof
     ? (o.id ? await run("set_roof_sketch", { id: o.id, edges: o.edges }) : await run("add_roof_sketch", { type_id: app.roofTypeId, level_id: o.levelId, edges: o.edges }))
@@ -4115,6 +4126,67 @@ async function finishProfile(o) {
   renderProperties();
   updateRibbonContext();
   setPrompt("Profile updated.");
+  return true;
+}
+// ---- Roof by Extrusion: an open profile sketched in an elevation or section, run into the view ----
+// The reference level defaults to the highest level, as is usual; the profile's heights are kept relative to it.
+function roofExtLevel() {
+  const ls = app.info.levels || [];
+  if (!ls.some((l) => l.id === app.roofExtLevelId)) app.roofExtLevelId = [...ls].sort((a, b) => b.elevation_mm - a.elevation_mm)[0]?.id;
+  return app.roofExtLevelId;
+}
+function startRoofExtrusion() {
+  if (Sketch.active) { setPrompt("Finish or cancel the sketch first.", true); return; }
+  if (app.view.kind !== "elevation") { setPrompt("Roof by Extrusion: open an elevation or section view, then pick it again. The profile is sketched on that view's plane.", true); return; }
+  roofExtLevel();
+  if (!Number.isFinite(app.roofExtOffset)) app.roofExtOffset = 0;
+  app.selection = []; Elev.setSelection([]);
+  Elev.startSketch({ kind: "roofext", curves: [], tool: "line", title: "Create Extrusion Roof Profile", closed: false });
+  renderSketchUI();
+  renderProperties();
+  setPrompt("Sketch the roof's profile as an open chain of lines (the top of the roof), then Finish. It runs into the view over the building.");
+}
+function roofExtTarget() {
+  if (app.selection.length !== 1 || Sketch.active) return null;
+  const id = app.selection[0];
+  if (!(app.info.extruded_roofs || []).includes(id)) return null;
+  const tool = app.view.kind === "elevation" ? Elev.tool : app.view.kind === "plan" ? Plan.tool : null;
+  return tool === "select" ? id : null;
+}
+async function startRoofExtrusionEdit(id) {
+  if (Sketch.active) { setPrompt("Finish or cancel the sketch first.", true); return; }
+  const tryView = async (vid) => { try { return await Backend.call("roof_extrusion_sketch", { id, view_id: vid }); } catch (e) { return { err: String(e.message || e) }; } };
+  // this view when it is parallel to the profile, else the first elevation or section that is
+  let vid = app.view.kind === "elevation" ? app.view.viewId : null;
+  let r = vid != null ? await tryView(vid) : null;
+  if (!r || r.err) {
+    for (const v of app.info.views.filter((x) => x.view_kind === "elevation" || x.view_kind === "section")) {
+      const t = await tryView(v.id);
+      if (!t.err) { vid = v.id; r = t; break; }
+      if (!r) r = t;
+    }
+  }
+  if (!r || r.err) { setPrompt(r && r.err ? r.err.replace(/^Error: /, "") : "Edit Profile needs an elevation or section parallel to the roof's profile.", true); return; }
+  if (app.view.kind !== "elevation" || app.view.viewId !== vid) await openView("elevation", vid);
+  app.selection = []; Plan.setSelection([]); Elev.setSelection([]);
+  Elev.startSketch({ kind: "roofext", id, curves: r.curves, tool: "select", title: "Edit Extrusion Roof Profile", closed: false });
+  renderSketchUI();
+  renderProperties();
+  setPrompt("Edit Profile: change the roof's profile, then Finish.");
+}
+async function finishRoofExtrusion(o) {
+  const r = o.id
+    ? await run("set_roof_extrusion_sketch", { id: o.id, view_id: Elev.viewId(), curves: o.curves })
+    : await run("add_roof_extrusion", { type_id: app.roofTypeId, level_id: roofExtLevel(), offset_mm: app.roofExtOffset || 0, view_id: Elev.viewId(), curves: o.curves });
+  if (!r) return false;
+  const id = o.id || r.id;
+  Elev.endSketch();
+  endSketchUI();
+  await refresh();
+  app.selection = [id]; Elev.setSelection([id]);
+  renderProperties();
+  updateRibbonContext();
+  setPrompt(o.id ? "Roof profile updated." : "Roof created.");
   return true;
 }
 // ---- Attach Top / Detach Top: selected walls' tops follow a roof's underside ----

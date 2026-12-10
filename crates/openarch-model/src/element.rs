@@ -785,6 +785,8 @@ pub enum Element {
     RoofSweep(crate::roofsweep::RoofSweep),
     StackedWallType(crate::stackwall::StackedWallType),
     StackedWall(crate::stackwall::StackedWall),
+    SoffitType(crate::soffit::SoffitType),
+    Soffit(crate::soffit::Soffit),
 }
 
 impl Element {
@@ -795,6 +797,7 @@ impl Element {
             Element::Floor(f) => f.floor_type,
             Element::Roof(r) => r.roof_type,
             Element::Ceiling(c) => c.ceiling_type,
+            Element::Soffit(s) => s.soffit_type,
             Element::FamilyInstance(i) => i.type_id,
             Element::Toposolid(t) => t.toposolid_type,
             Element::StructuralColumn(c) => c.structural_type,
@@ -851,6 +854,8 @@ impl Element {
             Element::RoofSweep(_) => "RoofSweep",
             Element::StackedWallType(_) => "StackedWallType",
             Element::StackedWall(_) => "StackedWall",
+            Element::SoffitType(_) => "SoffitType",
+            Element::Soffit(_) => "Soffit",
             Element::Family(_) => "Family",
             Element::FamilyType(_) => "FamilyType",
             Element::FamilyInstance(_) => "FamilyInstance",

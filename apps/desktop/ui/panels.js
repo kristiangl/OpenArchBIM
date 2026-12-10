@@ -113,7 +113,7 @@ function groupTable(name, rows, target) {
 // What the Properties palette shows for a type or family picked in the Project Browser: a type's parameters (read
 // only; Edit Type changes them), a family's category and types. Anything else (a sheet, a template) describes itself.
 async function browserPickInfo(id) {
-  const lists = ["family_types", "wall_types", "floor_types", "roof_types", "ceiling_types", "toposolid_types", "stair_types", "railing_types", "ramp_types"];
+  const lists = ["family_types", "wall_types", "floor_types", "roof_types", "ceiling_types", "soffit_types", "toposolid_types", "stair_types", "railing_types", "ramp_types"];
   const type = lists.map((k) => (app.info[k] || []).find((t) => t.id === id)).find(Boolean);
   const readOnly = (g) => ({ ...g, rows: (g.rows || []).map((r) => ({ label: r.label, value: r.value == null ? "" : String(r.value), kind: "ro" })) });
   if (type) {
@@ -182,6 +182,10 @@ async function renderProperties() {
   } else if (d && d.kind === "Ceiling") {
     types = app.info.ceiling_types; current = d.type_id;
     onType = async (id) => { await run("patch_ceiling", { id: d.id, patch: { ceiling_type: id } }); await refresh(); };
+    title = d.title;
+  } else if (d && d.kind === "Soffit") {
+    types = app.info.soffit_types || []; current = d.type_id;
+    onType = async (id) => { await run("patch_soffit", { id: d.id, patch: { soffit_type: id } }); await refresh(); };
     title = d.title;
   } else if (d && d.kind === "Ramp") {
     types = app.info.ramp_types; current = d.type_id;
@@ -315,6 +319,24 @@ async function renderProperties() {
       { label: "Level", value: currentLevel().name, kind: "ro" },
       { label: "Height Offset From Level", kind: "number", raw: Ceilings.offset(), value: String(Ceilings.offset()), path: "offset" },
     ] });
+  } else if (tool === "sketch" && Sketch.kind === "roofext" && !Sketch.editingId) {
+    // a new roof by extrusion: its type, and the level its profile's heights are kept from
+    types = app.info.roof_types; current = app.roofTypeId;
+    onType = (id) => { app.roofTypeId = id; renderProperties(); };
+    title = "Create Extrusion Roof Profile";
+    const levels = app.info.levels || [];
+    groups.push({ name: "Constraints", target: { apply: (patch) => {
+      if (patch.level != null) app.roofExtLevelId = patch.level;
+      if (Number.isFinite(patch.offset)) app.roofExtOffset = patch.offset;
+      renderProperties();
+    } }, rows: [
+      { label: "Reference Level", kind: "select", value: (levels.find((l) => l.id === roofExtLevel()) || {}).name || "", options: levels.map((l) => ({ label: l.name, patch: { level: l.id }, on: l.id === roofExtLevel() })) },
+      { label: "Level Offset", kind: "number", raw: app.roofExtOffset || 0, value: String(app.roofExtOffset || 0), path: "offset" },
+    ] });
+  } else if (tool === "sketch" && Sketch.kind === "soffit" && !Sketch.editingId) {
+    const tp = Soffits.placementProperties();
+    types = tp.types; current = tp.current; onType = tp.onType; title = tp.title;
+    groups.push(...tp.groups);
   } else if (tool === "sketch" && Sketch.kind === "floor" && !Sketch.editingId) {
     types = app.info.floor_types; current = app.floorTypeId;
     onType = (id) => { app.floorTypeId = id; renderProperties(); };
@@ -413,7 +435,7 @@ async function renderProperties() {
 // ---- Type Selector ----------------------------------------------------------------
 // A button showing the family and type, and a drop-down that lists every type under its family, with a search box
 // and the most recently used types at the bottom. The native select stays (hidden) as the value holder.
-const TYPE_GROUP = () => new Map([[app.info.wall_types, "Basic Wall"], [app.info.floor_types, "Floor"], [app.info.roof_types, "Basic Roof"], [app.info.ceiling_types || [], "Compound Ceiling"], [app.info.toposolid_types || [], "Toposolid"], [app.info.stair_types || [], "Stair"], [app.info.railing_types || [], "Railing"], [app.info.ramp_types || [], "Ramp"], [app.info.level_types, "Level"], [app.info.grid_types, "Grid"]]);
+const TYPE_GROUP = () => new Map([[app.info.wall_types, "Basic Wall"], [app.info.floor_types, "Floor"], [app.info.roof_types, "Basic Roof"], [app.info.ceiling_types || [], "Compound Ceiling"], [app.info.soffit_types || [], "Roof Soffit"], [app.info.toposolid_types || [], "Toposolid"], [app.info.stair_types || [], "Stair"], [app.info.railing_types || [], "Railing"], [app.info.ramp_types || [], "Ramp"], [app.info.level_types, "Level"], [app.info.grid_types, "Grid"]]);
 function typeEntries(types) {
   const group = TYPE_GROUP().get(types) || "";
   return (types || []).map((t) => ({ id: t.id, family: t.family || group, name: t.name, category: t.category || "" }));
