@@ -283,6 +283,9 @@ pub struct WallType {
     /// A curtain wall type: its grids, panels and mullions (the one layer then stands for its glazing zone).
     #[serde(default)]
     pub curtain: Option<crate::curtain::CurtainSpec>,
+    /// Sweeps and reveals run along every wall of the type (wallsweep.rs).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sweeps: Vec<crate::wallsweep::WallSweepDef>,
 }
 
 fn default_sample_height() -> f64 {
@@ -514,6 +517,9 @@ pub struct Wall {
     /// location line. A sketched profile takes precedence.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub top_attach: Vec<Id>,
+    /// A member of a stacked wall: kept to it (stackwall.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stack: Option<crate::stackwall::StackSlot>,
 }
 
 impl Wall {
@@ -549,6 +555,7 @@ impl Wall {
             profile: None,
             infill: None,
             top_attach: vec![],
+            stack: None,
         }
     }
 }
@@ -616,11 +623,14 @@ pub struct Floor {
     /// Split lines: pairs of indices into `points`; the top folds along each.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub split_lines: Vec<[usize; 2]>,
+    /// The rings of the shafts that cut the floor, kept up to date by `Document::shaft_plan`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub openings: Vec<Vec<Point>>,
 }
 
 impl Floor {
     pub fn new(floor_type: Id, level: Id, loops: Vec<Vec<crate::curve::Curve>>) -> Floor {
-        Floor { floor_type, level, boundary: vec![], loops, slope: None, span: None, offset_mm: 0.0, pinned: false, structural: false, room_bounding: true, points: vec![], split_lines: vec![] }
+        Floor { floor_type, level, boundary: vec![], loops, slope: None, span: None, offset_mm: 0.0, pinned: false, structural: false, room_bounding: true, points: vec![], split_lines: vec![], openings: vec![] }
     }
 
     /// The closed loops of the floor, whichever way it was stored.
@@ -636,8 +646,10 @@ impl Floor {
     }
 
     /// Each loop as a polygon, curves flattened to within `tol` mm.
+    /// Each loop as a polygon, curves flattened to within `tol` mm, with any shaft openings taken out.
     pub fn polygons(&self, tol: f64) -> Vec<Vec<Point>> {
-        self.loops().iter().map(|l| crate::curve::loop_polygon(l, tol)).collect()
+        let rings: Vec<Vec<Point>> = self.loops().iter().map(|l| crate::curve::loop_polygon(l, tol)).collect();
+        if self.openings.is_empty() { rings } else { crate::shape::difference(&rings, &self.openings) }
     }
 
     pub fn regions(&self, tol: f64) -> Vec<crate::geom::Region> {
@@ -772,6 +784,18 @@ pub enum Element {
     ModelText(crate::modeltext::ModelText),
     /// The project's keynote table (keynote.rs).
     KeynoteTable(crate::keynote::KeynoteTable),
+    Callout(crate::callout::Callout),
+    GeometryJoin(crate::geomjoin::GeometryJoin),
+    RoofSweepType(crate::roofsweep::RoofSweepType),
+    RoofSweep(crate::roofsweep::RoofSweep),
+    StackedWallType(crate::stackwall::StackedWallType),
+    StackedWall(crate::stackwall::StackedWall),
+    SoffitType(crate::soffit::SoffitType),
+    Soffit(crate::soffit::Soffit),
+    Shaft(crate::shaft::Shaft),
+    ScopeBox(crate::scopebox::ScopeBox),
+    Matchline(crate::matchline::Matchline),
+    ViewReference(crate::matchline::ViewReference),
 }
 
 impl Element {
@@ -782,6 +806,7 @@ impl Element {
             Element::Floor(f) => f.floor_type,
             Element::Roof(r) => r.roof_type,
             Element::Ceiling(c) => c.ceiling_type,
+            Element::Soffit(s) => s.soffit_type,
             Element::FamilyInstance(i) => i.type_id,
             Element::Toposolid(t) => t.toposolid_type,
             Element::StructuralColumn(c) => c.structural_type,
@@ -832,6 +857,18 @@ impl Element {
             Element::SlabEdge(_) => "SlabEdge",
             Element::ModelText(_) => "Model Text",
             Element::KeynoteTable(_) => "KeynoteTable",
+            Element::Callout(_) => "Callout",
+            Element::GeometryJoin(_) => "GeometryJoin",
+            Element::RoofSweepType(_) => "RoofSweepType",
+            Element::RoofSweep(_) => "RoofSweep",
+            Element::StackedWallType(_) => "StackedWallType",
+            Element::StackedWall(_) => "StackedWall",
+            Element::SoffitType(_) => "SoffitType",
+            Element::Soffit(_) => "Soffit",
+            Element::Shaft(_) => "Shaft",
+            Element::ScopeBox(_) => "ScopeBox",
+            Element::Matchline(_) => "Matchline",
+            Element::ViewReference(_) => "ViewReference",
             Element::Family(_) => "Family",
             Element::FamilyType(_) => "FamilyType",
             Element::FamilyInstance(_) => "FamilyInstance",

@@ -66,11 +66,14 @@ pub struct Ceiling {
     pub grid_origin: Option<Point>,
     #[serde(default)]
     pub grid_angle_deg: f64,
+    /// The rings of the shafts that cut the ceiling, kept up to date by `Document::shaft_plan`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub openings: Vec<Vec<Point>>,
 }
 
 impl Ceiling {
     pub fn new(ceiling_type: Id, level: Id, loops: Vec<Vec<Curve>>, offset_mm: f64) -> Ceiling {
-        Ceiling { ceiling_type, level, loops, offset_mm, slope: None, room_bounding: true, pinned: false, comments: String::new(), mark: String::new(), ifc: IfcParams { guid: crate::element::new_ifc_guid(), ..Default::default() }, grid_origin: None, grid_angle_deg: 0.0 }
+        Ceiling { ceiling_type, level, loops, offset_mm, slope: None, room_bounding: true, pinned: false, comments: String::new(), mark: String::new(), ifc: IfcParams { guid: crate::element::new_ifc_guid(), ..Default::default() }, grid_origin: None, grid_angle_deg: 0.0, openings: vec![] }
     }
 
     /// The ceiling as a slab `thickness` thick: its top at the underside plus the thickness.
@@ -79,6 +82,7 @@ impl Ceiling {
         f.offset_mm = self.offset_mm + thickness;
         f.slope = self.slope.clone();
         f.room_bounding = self.room_bounding;
+        f.openings = self.openings.clone();
         f
     }
 

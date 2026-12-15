@@ -81,6 +81,9 @@ impl Document {
         for (_, s) in self.symbols_in(from) {
             out.push(Element::AnnotationSymbol(crate::annsymbol::AnnotationSymbol { view: to, pinned: false, ..s.clone() }));
         }
+        for (_, r) in self.view_references_in(from) {
+            out.push(Element::ViewReference(crate::matchline::ViewReference { view: to, pinned: false, ..r.clone() }));
+        }
         for (_, c) in self.legend_components(from) {
             out.push(Element::LegendComponent(crate::legend::LegendComponent { view: to, pinned: false, ..c.clone() }));
         }

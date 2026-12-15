@@ -66,7 +66,7 @@ fn fill_pattern_row(label: &str, path: &str, current: Option<&str>, prefer: &str
     json!({ "label": label, "value": current.unwrap_or("<none>"), "raw": current, "kind": "fill_pattern", "path": path, "prefer": prefer })
 }
 
-fn dialog(label: &str, name: &str, button: &str) -> Value {
+pub(crate) fn dialog(label: &str, name: &str, button: &str) -> Value {
     json!({ "label": label, "value": button, "kind": "dialog", "dialog": name })
 }
 
@@ -233,19 +233,33 @@ pub fn roof_props(d: &Document, id: Id, r: &openarch_model::roof::Roof) -> Value
         (true, None) => ro("Slope (degrees)", "*Varies*"),
         (false, _) => ro("Slope (degrees)", ""),
     };
+    let constraints = match &r.shape {
+        // a roof by extrusion: its work plane, reference level and offset, and the run of the extrusion
+        openarch_model::roof::RoofShape::Extrusion(x) => vec![
+            ro("Work Plane", x.work_plane.and_then(|v| d.view(v)).map_or("<not associated>".to_string(), |v| format!("{}: {}", kind_label(v.view_kind), v.name))),
+            level_select(d, "Reference Level", "level", r.level, !r.pinned),
+            num("Level Offset", "base_offset_mm", r.base_offset_mm, !r.pinned),
+            num("Extrusion Start", "extrusion_start_mm", x.start_mm, !r.pinned),
+            num("Extrusion End", "extrusion_end_mm", x.end_mm, !r.pinned),
+            boolean("Room Bounding", "room_bounding", r.room_bounding, true),
+            boolean("Pinned", "pinned", r.pinned, true),
+        ],
+        _ => vec![
+            level_select(d, "Base Level", "level", r.level, !r.pinned),
+            boolean("Room Bounding", "room_bounding", r.room_bounding, true),
+            num("Base Offset From Level", "base_offset_mm", r.base_offset_mm, true),
+            select("Cutoff Level", level_opts),
+            num("Cutoff Offset", "cutoff_offset_mm", r.cutoff_offset_mm, r.cutoff_level.is_some()),
+            boolean("Pinned", "pinned", r.pinned, true),
+        ],
+    };
+    let extruded = matches!(r.shape, openarch_model::roof::RoofShape::Extrusion(_));
     json!({
-        "id": id, "kind": "Roof", "type_id": r.roof_type, "type_label": "Roof",
+        "id": id, "kind": "Roof", "type_id": r.roof_type, "type_label": "Roof", "extrusion": extruded,
         "title": format!("Roof: {}", t.map_or("?", |t| t.name.as_str())),
         "target": { "method": "patch_roof", "id": id },
         "groups": [
-            group("Constraints", vec![
-                level_select(d, "Base Level", "level", r.level, !r.pinned),
-                boolean("Room Bounding", "room_bounding", r.room_bounding, true),
-                num("Base Offset From Level", "base_offset_mm", r.base_offset_mm, true),
-                select("Cutoff Level", level_opts),
-                num("Cutoff Offset", "cutoff_offset_mm", r.cutoff_offset_mm, r.cutoff_level.is_some()),
-                boolean("Pinned", "pinned", r.pinned, true),
-            ]),
+            group("Constraints", constraints),
             group("Construction", vec![
                 select("Rafter Cut", cut_opts),
                 num("Fascia Depth", "fascia_depth_mm", r.fascia_depth_mm, true),
@@ -381,15 +395,39 @@ pub fn view_props(d: &Document, id: Id, v: &View) -> Value {
             boolean("Annotation Crop", "crop.annotation_crop", v.crop.annotation_crop, v.crop.enabled),
             locked(dialog("View Range", "view_range", "Edit..."), inc(TemplateProp::ViewRange)),
             ro("Associated Level", v.level.and_then(|l| d.level(l)).map_or("", |l| l.name.as_str())),
-            ro("Scope Box", "None"),
+            select("Scope Box", std::iter::once(("None".to_string(), json!({ "scope_box": null }), v.scope_box.is_none()))
+                .chain(d.scope_boxes().into_iter().map(|(bid, b)| (b.name.clone(), json!({ "scope_box": bid, "crop": { "enabled": true } }), v.scope_box == Some(bid))))
+                .collect()),
             num("Column Symbolic Offset", "column_symbolic_offset_mm", v.column_symbolic_offset_mm, true),
             locked(enum_select("Depth Clipping", "settings.depth_clipping", &name_of(&s.depth_clipping), &[("no_clip", "No clip"), ("clip_with_line", "Clip with line"), ("clip_without_line", "Clip without line")]), inc(TemplateProp::DepthClipping)),
         ]));
     } else {
-        groups.push(group("Extents", vec![
+        let mut extents = vec![
             boolean("Crop View", "crop.enabled", v.crop.enabled, true),
             boolean("Crop Region Visible", "crop.region_visible", v.crop.region_visible, v.crop.enabled),
-        ]));
+        ];
+        if v.view_kind == ViewKind::ThreeD {
+            // the box's extents in its own frame and its turn; the grips in the view drag its faces
+            let b = &v.section_box;
+            extents.push(boolean("Section Box", "section_box.enabled", b.enabled, true));
+            for (i, axis) in ["x", "y", "z"].iter().enumerate() {
+                let up = axis.to_uppercase();
+                extents.push(num(&format!("Section Box Min {up}"), &format!("section_box.min.{axis}"), b.min.arr()[i], b.enabled));
+                extents.push(num(&format!("Section Box Max {up}"), &format!("section_box.max.{axis}"), b.max.arr()[i], b.enabled));
+            }
+            extents.push(num("Section Box Rotation", "section_box.rotation_deg", b.rotation_deg, b.enabled));
+        }
+        groups.push(group("Extents", extents));
+        // a camera view: where the eye is and what it looks at
+        if let Some(c) = &v.camera {
+            groups.push(group("Camera", vec![
+                num("Eye Elevation", "camera.eye.z", c.eye.z, true),
+                num("Target Elevation", "camera.target.z", c.target.z, true),
+                ro("Projection", if c.perspective { "Perspective" } else { "Orthographic" }),
+                boolean("Far Clip Active", "camera.far_clip_active", c.far_clip_active, true),
+                num("Far Clip Offset", "camera.far_clip_mm", c.far_clip_mm, c.far_clip_active),
+            ]));
+        }
     }
     let mut tpl_opts = vec![("<None>".to_string(), nest("template", Value::Null), v.template.is_none())];
     for (tid, t) in d.view_templates() {
@@ -663,6 +701,7 @@ pub fn sys_type_props(d: &Document, id: Id) -> Res {
         Some(Element::RoofType(t)) => (&t.name, &t.coarse_fill, &t.info),
         Some(Element::CeilingType(t)) => (&t.name, &t.coarse_fill, &t.info),
         Some(Element::ToposolidType(t)) => (&t.name, &t.coarse_fill, &t.info),
+        Some(Element::SoffitType(t)) => (&t.name, &t.coarse_fill, &t.info),
         _ => unreachable!(),
     };
     let v = assembly_values(d, layers);
@@ -678,6 +717,7 @@ pub fn sys_type_props(d: &Document, id: Id) -> Res {
         SysKind::Roof => d.roof_types().iter().map(|(i, t)| json!({ "id": i, "name": t.name })).collect(),
         SysKind::Ceiling => d.ceiling_types().iter().map(|(i, t)| json!({ "id": i, "name": t.name })).collect(),
         SysKind::Toposolid => d.toposolid_types().iter().map(|(i, t)| json!({ "id": i, "name": t.name })).collect(),
+        SysKind::Soffit => d.soffit_types().iter().map(|(i, t)| json!({ "id": i, "name": t.name })).collect(),
     };
     let mut wall_extra = json!(null);
     match d.get(id) {
@@ -709,7 +749,13 @@ pub fn sys_type_props(d: &Document, id: Id) -> Res {
                 &name_of(&t.function),
                 &[("interior", "Interior"), ("exterior", "Exterior"), ("foundation", "Foundation"), ("retaining", "Retaining"), ("soffit", "Soffit"), ("core_shaft", "Core-shaft")],
             ));
-            wall_extra = json!({ "wrap_ends": t.wrap_ends, "wrap_inserts": t.wrap_inserts, "sample_height_mm": t.sample_height_mm });
+            // the profiles a sweep or reveal can take
+            let profiles: Vec<Value> = d
+                .family_types()
+                .into_iter()
+                .filter_map(|(pid, pt)| d.family(pt.family).filter(|f| f.category == openarch_model::family::FamilyCategory::Profiles).map(|f| json!({ "id": pid, "name": format!("{}: {}", f.name, pt.name) })))
+                .collect();
+            wall_extra = json!({ "wrap_ends": t.wrap_ends, "wrap_inserts": t.wrap_inserts, "sample_height_mm": t.sample_height_mm, "sweeps": t.sweeps, "profiles": profiles });
         }
         Some(Element::FloorType(t)) => {
             construction.push(ro("Default Thickness", format!("{}", v.thickness_mm)));

@@ -280,8 +280,7 @@ fn element_points(doc: &Document, id: Id, e: &Element) -> Vec<Point> {
         Element::Wall(w) => vec![w.start, w.end],
         Element::Floor(f) => f.loops().iter().flatten().flat_map(|c| [c.start(), c.end()]).collect(),
         Element::Roof(r) => {
-            let crate::roof::RoofShape::Footprint { loops } = &r.shape;
-            loops.iter().flatten().flat_map(|e| [e.curve.start(), e.curve.end()]).collect()
+            doc.roof_geometry(r).map(|g| g.regions.iter().flat_map(|reg| reg.outer.clone()).collect()).unwrap_or_default()
         }
         Element::FamilyInstance(_) => doc.instance_frame(id).map(|f| vec![f.origin]).unwrap_or_default(),
         Element::DetailLine(l) => vec![l.curve.start(), l.curve.end(), l.curve.mid()],

@@ -2,6 +2,7 @@
 //! geometry and the project file.
 
 pub mod annotation;
+pub mod callout;
 pub mod annsymbol;
 pub mod array;
 pub mod curtain;
@@ -94,6 +95,19 @@ pub mod viewtemplate;
 pub mod viewmarker;
 pub mod wallpath;
 pub mod wallprofile;
+pub mod wallsweep;
+pub mod geomjoin;
+pub mod sectionbox;
+pub mod roofsweep;
+pub mod stackwall;
+pub mod purge;
+pub mod camera;
+pub mod soffit;
+pub mod roofextrude;
+pub mod shaft;
+pub mod dependent;
+pub mod scopebox;
+pub mod matchline;
 
 pub use doc::{Document, JoinChange, Tx};
 pub use element::*;

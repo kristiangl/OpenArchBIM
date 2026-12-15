@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::sectionbox::SectionBox;
 use crate::curve::Curve;
 use crate::element::*;
 use crate::geom::{polygon_area_abs, Point};
@@ -240,7 +241,7 @@ impl Document {
                 ("Plastered Brick 90", vec![layer("Hard Plaster", 10.0, F1, false), layer("Face Brick", 90.0, St, true), layer("Hard Plaster", 10.0, F2, false)]),
                 ("Rendered Brick 90", vec![layer("Render", 12.0, F1, false), layer("Face Brick", 90.0, St, true)]),
             ] {
-                tx.add(Element::WallType(WallType { name: name.into(), layers, wrap_ends: Wrap::None, wrap_inserts: Wrap::None, coarse_fill: default_coarse_fill(), function: WallFunction::default(), info: TypeInfo::default(), sample_height_mm: 6000.0, curtain: None }));
+                tx.add(Element::WallType(WallType { name: name.into(), layers, wrap_ends: Wrap::None, wrap_inserts: Wrap::None, coarse_fill: default_coarse_fill(), function: WallFunction::default(), info: TypeInfo::default(), sample_height_mm: 6000.0, curtain: None, sweeps: vec![] }));
             }
             for (name, layers) in [
                 ("Concrete Slab 200", vec![floor_layer("Concrete", 200.0, St)]),
@@ -292,6 +293,8 @@ impl Document {
         }
         d.ensure_detail_defaults();
         d.ensure_curtain_types();
+        d.ensure_stacked_wall_types();
+        d.ensure_soffit_types().expect("starter soffit types");
         d.undo.clear(); // starting state is not undoable
         d
     }
@@ -331,6 +334,28 @@ impl Document {
                     Self::apply(&mut self.elements, &changes, true);
                     self.edit_count += 1;
                     return Err(e);
+                }
+                // stacked walls and their member walls are kept to each other, in the same undo step
+                for c in self.stack_plan(&changes) {
+                    match &c.after {
+                        Some(e) => {
+                            self.elements.insert(c.id, e.clone());
+                        }
+                        None => {
+                            self.elements.remove(&c.id);
+                        }
+                    }
+                    if c.before.is_none() {
+                        self.next_id = self.next_id.max(c.id + 1);
+                    }
+                    self.edit_count += 1;
+                    changes.push(c);
+                }
+                // floors and ceilings carry the shafts through them, in the same undo step
+                for c in self.shaft_plan(&changes) {
+                    self.elements.insert(c.id, c.after.clone().expect("a shaft plan only updates"));
+                    self.edit_count += 1;
+                    changes.push(c);
                 }
                 // infills follow the doors and windows demolished in their walls, in the same undo step
                 if changes.iter().any(|c| matches!(c.after.as_ref().or(c.before.as_ref()), Some(Element::Wall(_) | Element::FamilyInstance(_) | Element::FamilyType(_) | Element::Family(_) | Element::Level(_) | Element::Phasing(_) | Element::DesignOptions(_) | Element::WallType(_)))) {
@@ -655,7 +680,7 @@ impl Document {
     /// for a curved wall an open curve that runs between its ends and bends no tighter than
     /// its thickness allows.
     pub fn check_wall(&self, w: &Wall) -> Result<(), String> {
-        if self.wall_type(w.wall_type).is_none() {
+        if self.wall_type(w.wall_type).is_none() && self.stacked_wall_type(w.wall_type).is_none() {
             return Err("unknown wall type".into());
         }
         if self.level(w.base_level).is_none() {
@@ -701,6 +726,11 @@ impl Document {
 
     /// Add a fully specified wall (location line, constraints and so on).
     pub fn add_wall_with(&mut self, w: Wall) -> Result<Id, String> {
+        // a stacked wall type places a stacked wall along the line
+        if self.stacked_wall_type(w.wall_type).is_some() {
+            self.check_wall(&w)?;
+            return self.add_stacked_wall(w.wall_type, &w);
+        }
         self.check_wall(&w)?;
         self.transact("Create wall", |tx| Ok(tx.add(Element::Wall(w))))
     }
@@ -713,7 +743,19 @@ impl Document {
         if walls.is_empty() {
             return Err("no walls to add".into());
         }
-        self.transact(if walls.len() == 1 { "Create wall" } else { "Create walls" }, |tx| Ok(walls.into_iter().map(|w| tx.add(Element::Wall(w))).collect()))
+        for w in &walls {
+            if let Some(t) = self.stacked_wall_type(w.wall_type) {
+                t.check(self)?;
+            }
+        }
+        let stacked: Vec<bool> = walls.iter().map(|w| self.stacked_wall_type(w.wall_type).is_some()).collect();
+        self.transact(if walls.len() == 1 { "Create wall" } else { "Create walls" }, |tx| {
+            Ok(walls
+                .into_iter()
+                .zip(stacked)
+                .map(|(w, st)| if st { tx.add(Element::StackedWall(crate::stackwall::StackedWall::from_wall(w.wall_type, &w))) } else { tx.add(Element::Wall(w)) })
+                .collect())
+        })
     }
 
     pub fn add_floor(&mut self, floor_type: Id, level: Id, boundary: Vec<Point>) -> Result<Id, String> {
@@ -823,6 +865,11 @@ impl Document {
             Some(Element::Wall(w)) => w.pinned,
             Some(Element::Floor(f)) => f.pinned,
             Some(Element::Ceiling(c)) => c.pinned,
+            Some(Element::Soffit(s)) => s.pinned,
+            Some(Element::Shaft(s)) => s.pinned,
+            Some(Element::ScopeBox(s)) => s.pinned,
+            Some(Element::Matchline(m)) => m.pinned,
+            Some(Element::ViewReference(r)) => r.pinned,
             Some(Element::Toposolid(t)) => t.pinned,
             Some(Element::ContourLabel(l)) => l.pinned,
             Some(Element::PropertyLine(p)) => p.pinned,
@@ -846,6 +893,7 @@ impl Document {
             Some(Element::FamilyInstance(i)) => i.pinned,
             Some(Element::ElevationMarker(m)) => m.pinned,
             Some(Element::Section(s)) => s.pinned,
+            Some(Element::Callout(c)) => c.pinned,
             Some(Element::Level(l)) => l.pinned,
             Some(Element::Grid(g)) => g.pinned,
             Some(Element::GroupInstance(g)) => g.pinned,
@@ -878,7 +926,7 @@ impl Document {
         let mut edits = vec![];
         for &id in ids {
             let mut e = match self.get(id) {
-                Some(e @ (Element::StructuralColumn(_) | Element::Beam(_) | Element::BeamSystem(_) | Element::Truss(_) | Element::Wall(_) | Element::Floor(_) | Element::Roof(_) | Element::FamilyInstance(_) | Element::ElevationMarker(_) | Element::Section(_) | Element::Level(_) | Element::Grid(_) | Element::GroupInstance(_) | Element::Room(_) | Element::RoomTag(_) | Element::RoomSeparation(_) | Element::RevisionCloud(_) | Element::RevisionTag(_) | Element::ElementTag(_) | Element::Ceiling(_) | Element::Toposolid(_) | Element::ContourLabel(_) | Element::PropertyLine(_) | Element::LineMarking(_) | Element::ParkingRow(_) | Element::Kerb(_) | Element::KerbRamp(_) | Element::CadImport(_) | Element::Stair(_) | Element::Railing(_) | Element::Ramp(_) | Element::Area(_) | Element::AreaTag(_) | Element::AreaBoundary(_) | Element::ColorFillLegend(_) | Element::LegendComponent(_) | Element::AnnotationSymbol(_) | Element::ImageItem(_) | Element::ModelLine(_) | Element::RefPlane(_) | Element::WallFoundation(_) | Element::IsolatedFooting(_) | Element::SlabEdge(_) | Element::ModelText(_))) => e.clone(),
+                Some(e @ (Element::StructuralColumn(_) | Element::Beam(_) | Element::BeamSystem(_) | Element::Truss(_) | Element::Wall(_) | Element::Floor(_) | Element::Roof(_) | Element::FamilyInstance(_) | Element::ElevationMarker(_) | Element::Section(_) | Element::Level(_) | Element::Grid(_) | Element::GroupInstance(_) | Element::Room(_) | Element::RoomTag(_) | Element::RoomSeparation(_) | Element::RevisionCloud(_) | Element::RevisionTag(_) | Element::ElementTag(_) | Element::Ceiling(_) | Element::Soffit(_) | Element::Shaft(_) | Element::ScopeBox(_) | Element::Matchline(_) | Element::ViewReference(_) | Element::Toposolid(_) | Element::ContourLabel(_) | Element::PropertyLine(_) | Element::LineMarking(_) | Element::ParkingRow(_) | Element::Kerb(_) | Element::KerbRamp(_) | Element::CadImport(_) | Element::Stair(_) | Element::Railing(_) | Element::Ramp(_) | Element::Area(_) | Element::AreaTag(_) | Element::AreaBoundary(_) | Element::ColorFillLegend(_) | Element::LegendComponent(_) | Element::AnnotationSymbol(_) | Element::ImageItem(_) | Element::ModelLine(_) | Element::RefPlane(_) | Element::WallFoundation(_) | Element::IsolatedFooting(_) | Element::SlabEdge(_) | Element::ModelText(_))) => e.clone(),
                 _ => continue,
             };
             match &mut e {
@@ -898,6 +946,11 @@ impl Document {
                 Element::RevisionTag(r)=>r.pinned=pinned,
                 Element::ElementTag(t)=>t.pinned=pinned,
                 Element::Ceiling(c)=>c.pinned=pinned,
+                Element::Soffit(s)=>s.pinned=pinned,
+                Element::Shaft(s)=>s.pinned=pinned,
+                Element::ScopeBox(s)=>s.pinned=pinned,
+                Element::Matchline(m)=>m.pinned=pinned,
+                Element::ViewReference(r)=>r.pinned=pinned,
                 Element::Toposolid(t)=>t.pinned=pinned,
                 Element::ContourLabel(l)=>l.pinned=pinned,
                 Element::PropertyLine(p)=>p.pinned=pinned,
@@ -923,6 +976,7 @@ impl Document {
                 Element::FamilyInstance(i) => i.pinned = pinned,
                 Element::ElevationMarker(m) => m.pinned = pinned,
                 Element::Section(s) => s.pinned = pinned,
+                Element::Callout(c) => c.pinned = pinned,
                 Element::Level(l) => l.pinned = pinned,
                 Element::Grid(g) => g.pinned = pinned,
                 Element::GroupInstance(g) => g.pinned = pinned,
@@ -949,7 +1003,7 @@ impl Document {
             match self.get(*id) {
                 Some(Element::Wall(_)) | Some(Element::Floor(_)) | Some(Element::Roof(_)) | Some(Element::View(_)) => {}
                 Some(Element::ViewTemplate(_)) | Some(Element::FamilyInstance(_)) | Some(Element::Grid(_)) | Some(Element::Dimension(_)) | Some(Element::Spot(_)) => {}
-                Some(Element::Room(_))|Some(Element::RoomTag(_))|Some(Element::RoomSeparation(_))|Some(Element::Revision(_))|Some(Element::RevisionCloud(_))|Some(Element::RevisionTag(_))|Some(Element::ElementTag(_))|Some(Element::Ceiling(_))|Some(Element::Toposolid(_))|Some(Element::ContourLabel(_))|Some(Element::PropertyLine(_))|Some(Element::LineMarking(_))|Some(Element::ParkingRow(_))|Some(Element::Kerb(_))|Some(Element::KerbRamp(_))|Some(Element::CadImport(_))|Some(Element::Stair(_))|Some(Element::Railing(_))|Some(Element::Ramp(_))|Some(Element::Area(_))|Some(Element::AreaTag(_))|Some(Element::AreaBoundary(_))|Some(Element::ColorFillLegend(_)) => {},
+                Some(Element::Room(_))|Some(Element::RoomTag(_))|Some(Element::RoomSeparation(_))|Some(Element::Revision(_))|Some(Element::RevisionCloud(_))|Some(Element::RevisionTag(_))|Some(Element::ElementTag(_))|Some(Element::Ceiling(_))|Some(Element::Soffit(_))|Some(Element::Shaft(_))|Some(Element::Matchline(_))|Some(Element::ViewReference(_))|Some(Element::Toposolid(_))|Some(Element::ContourLabel(_))|Some(Element::PropertyLine(_))|Some(Element::LineMarking(_))|Some(Element::ParkingRow(_))|Some(Element::Kerb(_))|Some(Element::KerbRamp(_))|Some(Element::CadImport(_))|Some(Element::Stair(_))|Some(Element::Railing(_))|Some(Element::Ramp(_))|Some(Element::Area(_))|Some(Element::AreaTag(_))|Some(Element::AreaBoundary(_))|Some(Element::ColorFillLegend(_)) => {},
                 Some(Element::DetailLine(_)) | Some(Element::DetailRegion(_)) | Some(Element::TextNote(_)) | Some(Element::LegendComponent(_)) | Some(Element::AnnotationSymbol(_)) | Some(Element::ImageItem(_)) | Some(Element::ModelLine(_)) | Some(Element::RefPlane(_)) | Some(Element::WallFoundation(_)) | Some(Element::IsolatedFooting(_)) | Some(Element::SlabEdge(_)) | Some(Element::ModelText(_)) => {}
                 Some(Element::StructuralColumn(_)) | Some(Element::Beam(_)) | Some(Element::BeamSystem(_)) | Some(Element::Truss(_)) | Some(Element::PropertyLineTag(_)) => {}
                 Some(Element::Sheet(_)) | Some(Element::Viewport(_)) | Some(Element::SheetSchedule(_)) => {}
@@ -966,6 +1020,7 @@ impl Document {
                 Element::DetailLine(l) => Some(l.view),
                 Element::LegendComponent(c) => Some(c.view),
                 Element::AnnotationSymbol(s) => Some(s.view),
+                Element::ViewReference(r) => Some(r.view),
                 Element::ImageItem(i) => Some(i.view),
                 Element::DetailRegion(r) => Some(r.view),
                 Element::TextNote(t) => Some(t.view),
@@ -1048,6 +1103,10 @@ impl Document {
 
     pub fn set_wall_type(&mut self, id: Id, wall_type: Id) -> Result<(), String> {
         let Some(Element::Wall(w)) = self.get(id).cloned() else { return Err("not a wall".into()) };
+        // a stack's member, or a stacked type: the stack takes the change
+        if w.stack.is_some() || self.stacked_wall_type(wall_type).is_some() {
+            return self.set_stack_type(id, wall_type).map(|_| ());
+        }
         if self.wall_type(wall_type).is_none() {
             return Err("unknown wall type".into());
         }
@@ -1302,10 +1361,40 @@ impl Document {
     /// Apply a JSON merge patch to a view (name, scale, view range, crop,
     /// graphics overrides, template link, and so on).
     pub fn patch_view(&mut self, id: Id, patch: &serde_json::Value) -> Result<(), String> {
+        // a dependent view keeps its name and crop; the rest of the change is its primary's
+        if let Some((primary, own, shared)) = self.split_dependent_patch(id, patch) {
+            return self.grouped("View properties", |d| {
+                if own.as_object().is_some_and(|o| !o.is_empty()) {
+                    d.patch_view(id, &own)?;
+                }
+                d.patch_view(primary, &shared)
+            });
+        }
         let Some(v) = self.view(id).cloned() else { return Err("not a view".into()) };
-        let nv: View = apply_patch(&v, patch)?;
+        let mut nv: View = apply_patch(&v, patch)?;
+        // a section box turned on for the first time starts round the whole model
+        if nv.section_box.enabled && !v.section_box.enabled && !nv.section_box.has_extent() {
+            nv.section_box = SectionBox { rotation_deg: nv.section_box.rotation_deg, ..self.section_box_around_model() };
+        }
+        // a camera view: its eye and target set the orbit, and an orbit moves them
+        if let Some(c) = nv.camera.clone() {
+            if nv.camera != v.camera {
+                c.check()?;
+                nv.orbit = Some(c.orbit());
+            } else if nv.orbit != v.orbit {
+                if let Some(o) = nv.orbit {
+                    nv.camera = Some(c.from_orbit(o));
+                }
+            }
+        }
         if nv == v {
             return Ok(());
+        }
+        if nv.section_box != v.section_box {
+            if nv.view_kind != ViewKind::ThreeD {
+                return Err("only a 3D view has a section box".into());
+            }
+            nv.section_box.check()?;
         }
         if nv.name.trim().is_empty() {
             return Err("a view needs a name".into());
@@ -1352,7 +1441,23 @@ impl Document {
             nv.elevation.as_ref().and_then(|e| self.elevation_marker(e.marker))
                 .map(|m| m.slots.iter().flatten().copied().filter(|other| *other != id).collect()).unwrap_or_default()
         } else { vec![] };
+        // a plan callout's crop region and its callout's box are one: the box in the parent plan follows the crop
+        let callout = match (nv.callout, nv.crop.region) {
+            (Some(cid), Some((a, b))) if nv.view_kind.is_plan() && nv.crop.region != v.crop.region => self.callout(cid).map(|c| {
+                let mut c = c.clone();
+                c.min = Point::new(a.x.min(b.x), a.y.min(b.y));
+                c.max = Point::new(a.x.max(b.x), a.y.max(b.y));
+                (cid, c)
+            }),
+            _ => None,
+        };
+        if nv.callout != v.callout {
+            return Err("a view stays with the callout that made it".into());
+        }
         self.transact("Change view properties", |tx| {
+            if let Some((cid, c)) = callout {
+                tx.update(cid, Element::Callout(c))?;
+            }
             for other in siblings {
                 if let Some(mut sibling) = tx.doc_ref().view(other).cloned() {
                     sibling.view_type = nv.view_type;
@@ -1395,17 +1500,8 @@ impl Document {
         let extra = if drafting { self.detail_copies(id, id) } else { vec![] };
         self.transact("Duplicate view", |tx| {
             let nid = tx.add(Element::View(View { name, ..v }));
-            for mut e in extra {
-                match &mut e {
-                    Element::DetailLine(l) => l.view = nid,
-                    Element::DetailRegion(r) => r.view = nid,
-                    Element::TextNote(t) => t.view = nid,
-                    Element::LegendComponent(c) => c.view = nid,
-                    Element::AnnotationSymbol(s) => s.view = nid,
-                    Element::ImageItem(i) => i.view = nid,
-                    _ => {}
-                }
-                tx.add(e);
+            for e in extra {
+                tx.add(with_view(e, nid));
             }
             Ok(nid)
         })
@@ -1439,6 +1535,9 @@ impl Document {
     /// The settings a view actually uses: its own, with every property its
     /// template includes taken from the template.
     pub fn effective_settings(&self, id: Id) -> Option<ViewSettings> {
+        self.view(id)?;
+        // a dependent view shows its primary's settings
+        let id = self.annotation_view(id);
         let mut s = self.effective_settings_of(self.view(id)?);
         // Temporary View Properties: a template over the view for now
         if let Some(t) = self.temp_view_template(id).and_then(|t| self.view_template(t)) {
@@ -1787,6 +1886,7 @@ impl Document {
                     info: TypeInfo::default(),
                     sample_height_mm: 6000.0,
                     curtain: Some(spec),
+                    sweeps: vec![],
                 }));
             }
             Ok(())
@@ -2394,4 +2494,19 @@ impl FloorSurface {
     pub fn percent(&self) -> f64 {
         self.rise * 100.0
     }
+}
+
+/// A view-specific element moved to another view (Duplicate with Detailing, Convert to Independent).
+pub(crate) fn with_view(mut e: Element, view: Id) -> Element {
+    match &mut e {
+        Element::DetailLine(l) => l.view = view,
+        Element::DetailRegion(r) => r.view = view,
+        Element::TextNote(t) => t.view = view,
+        Element::LegendComponent(c) => c.view = view,
+        Element::AnnotationSymbol(s) => s.view = view,
+        Element::ViewReference(r) => r.view = view,
+        Element::ImageItem(i) => i.view = view,
+        _ => {}
+    }
+    e
 }

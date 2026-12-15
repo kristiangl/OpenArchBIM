@@ -760,6 +760,12 @@ pub fn overlap(a: &[Vec<Point>], b: &[Vec<Point>]) -> Vec<Vec<Point>> {
     overlay(a, b, i_overlay::core::overlay_rule::OverlayRule::Intersect).concat()
 }
 
+/// The rings of `a` with those of `b` taken out (both by the even-odd rule), as rings by the even-odd rule.
+pub fn difference(a: &[Vec<Point>], b: &[Vec<Point>]) -> Vec<Vec<Point>> {
+    if b.is_empty() { return a.to_vec(); }
+    overlay(a, b, i_overlay::core::overlay_rule::OverlayRule::Difference).concat()
+}
+
 /// The union of two sets of rings: each piece an outline and its holes (one piece when they overlap or share an
 /// edge).
 pub fn union(a: &[Vec<Point>], b: &[Vec<Point>]) -> Vec<Vec<Vec<Point>>> {

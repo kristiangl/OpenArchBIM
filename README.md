@@ -17,11 +17,13 @@ A free, open-source building information modelling (BIM) application for archite
 | ![Sheet with title block, plan, elevation and schedule](docs/screenshots/sheet.png) | ![Family editor](docs/screenshots/family-editor.png) |
 | A sheet with its title block, views and a schedule | The family editor: reference planes, labelled dimensions and a door swing |
 
+To try it, see the [getting-started guide](docs/getting-started.md). How the less obvious tools work is in [docs/features.md](docs/features.md).
+
 ## What it does today
 
 Modelling
 - Levels and grids, with datum alignment locks and a project base point and survey point
-- Layered walls with wall types, mitred and butted joins and join cleanup, plus curved walls, split walls and curtain walls (grids, panels, mullions, doors)
+- Layered walls with wall types, mitred and butted joins and join cleanup, wall sweeps and reveals (skirtings, dado rails, grooves) set on the wall type, plus curved walls, split walls and curtain walls (grids, panels, mullions, doors)
 - Floors, roofs and ceilings drawn from sketch boundaries, with slopes, slope arrows and shape editing
 - Stairs with runs and automatic landings, ramps, and railings
 - Doors and windows from loadable families, with tags and mark numbering
@@ -36,7 +38,8 @@ Site
 - Parking bays, kerbs, kerb ramps and line marking
 
 Views and documentation
-- Plan, ceiling, elevation, section, drafting, legend and 3D views, with jogged sections, view ranges, depth cueing, view templates, filters, graphic display options (shadows, transparency, sketchy lines), sun path, and hide and isolate
+- Plan, ceiling, elevation, section, callout, drafting, legend and 3D views, with jogged sections, view ranges, depth cueing, view templates, filters, graphic display options (shadows, transparency, sketchy lines), sun path, and hide and isolate
+- Dependent views, scope boxes, matchlines and view references for splitting a large plan across sheets; 3D section boxes and camera views
 - Permanent and temporary dimensions, spot elevations, coordinates and slopes, text notes, detail lines, insulation, filled and masking regions, symbols, a north arrow that points to true north and a scale bar
 - Tags for doors, windows, rooms and areas, material tags, and keynotes from a keynote file with a keynote legend
 - Legends with wall, floor, roof and family components, and images (PNG, JPEG) in views and on sheets
@@ -53,9 +56,11 @@ Families and the file
 
 ## What is planned
 
-- Roofs by extrusion and by face, plus soffits, fascias and gutters
+- Roofs by face and dormers (roof openings work today as inner loops in a roof footprint)
 - Linked models in the app, on top of the engine already built for large masterplans
-- Scope boxes and work planes on faces
+- Work planes on faces
+- Model In-Place families
+- Printing straight to a printer (PDF export works today)
 - Render export
 - Worksharing, structural analysis and MEP tools, once the architectural basics are in
 
@@ -99,17 +104,7 @@ Run the whole app in a browser during development:
 
 then open http://127.0.0.1:8765. Windows previews use the Explorer file picker; other browser preview hosts use an in-app path dialog.
 
-Selecting a section line shows its view properties. Edit Type selects a Section Tag; Marker Type Properties edits or duplicates its head and tail symbol choices. Elevation view types similarly select an Elevation Mark. Section end grips lengthen or shorten along the current cut plane, with a perpendicular range box throughout the drag; Align and Rotate can change its angle. New projects include separate Section Head and Section Tail families, anchored where their reference planes cross. The editable source families are in `crates/openarch-model/families`. Existing project families keep their saved artwork and type choices.
-
-Project files change format as features are added (format 33 at the time of writing). Older projects are upgraded on opening, but earlier app builds cannot open files saved by newer ones. File compatibility will settle before the first alpha.
-
-For a key schedule, choose Schedule keys in New Schedule, select a category and name the key selector. Add instance fields or use Add Parameter for a project/shared parameter. Insert Data Row creates a key; edit its values, then assign it to elements in Properties or an ordinary schedule. Set the selector to (none) to unlock the values while keeping them.
-
-Rooms: Architecture > Room places a room with a click inside an enclosed area; its Modify tab panels turn Tag on Placement on or off, place rooms in every enclosed area, open Area and Volume Computations, and pick an unplaced room to place instead of a new one. Delete in a view leaves a room in the project, unplaced; Delete Row in a room schedule removes it. A room schedule's Embedded Schedule tab lists one category's elements under each room.
-
-Tags: Annotate > Tag by Category tags the door or window you click, Tag All tags every untagged door, window or room in the view, and Place Door and Place Window tag as they place (Tag on Placement on their Modify tab). Spacebar turns a selected tag between horizontal and vertical. A tag follows its door or window when it moves.
-
-To export schedule values to IFC, tick Enable this schedule for IFC export on its IFC Export tab (where fields can be renamed or sent to a quantity set), then tick Export schedules as property and quantity sets in Export > IFC.
+Project files change format as features are added (format 45 at the time of writing). Older projects are upgraded on opening, but earlier builds cannot open files saved by newer ones. The format is not frozen yet and will settle just before the first stable release.
 
 Run the desktop app (needs Rust and your platform's webview libraries):
 
@@ -134,7 +129,7 @@ Mac builds are ad-hoc signed but not notarized, so a dmg downloaded in a browser
 
 ## Contributing
 
-Contribution guidelines are coming before the first public release. Until then, please open an issue before sending a pull request.
+Contribution guidelines are coming before the first public release. Until then, please open an issue before sending a pull request. To report a bug, use Help > Report a Problem in the program, or open an issue.
 
 ## Licence
 

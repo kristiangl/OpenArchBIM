@@ -80,6 +80,7 @@ impl Document {
 
     fn flat_roof(&self, id: Id) -> Result<Roof, String> {
         let r = self.roof(id).cloned().ok_or("not a roof")?;
+        if matches!(r.shape, crate::roof::RoofShape::Extrusion(_)) { return Err("A roof by extrusion takes its shape from its profile: use Edit Profile.".into()); }
         if r.has_slope_edges() { return Err("A roof with edges that define slope is pitched, not shape edited: untick Defines Slope on every edge first (Edit Footprint).".into()); }
         Ok(r)
     }

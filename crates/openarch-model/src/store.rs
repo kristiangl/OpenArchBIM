@@ -30,12 +30,23 @@ use crate::element::{Element, Id};
 /// 26: images (a new element kind).
 /// 34: what the material generator made for parametric materials (the `generated` table), and the version each
 ///     material was made with.
+/// 35: callouts (a new element kind) and the callout a view was made by.
+/// 36: wall sweeps and reveals on wall types, and geometry joins (a new element kind).
+/// 37: a 3D view's section box.
+/// 38: fascias and gutters and their types (two new element kinds).
+/// 39: stacked walls and their types (two new element kinds); member walls carry `stack`.
+/// 40: camera views (a 3D view's `camera`: eye, target and clipping).
+/// 41: roof soffits and their types (two new element kinds).
+/// 44: scope boxes (a new element kind; a view's `scope_box` now names one).
+/// 45: matchlines and view references (two new element kinds).
+/// 43: shafts (a new element kind; floors and ceilings keep the shaft `openings` through them).
+/// 42: roofs by extrusion (a roof's `shape` can be an extrusion: a profile on a work plane, run from start to end).
 ///
 /// Raise this whenever a build starts to store something an earlier build would not know: a new element kind
 /// always (the test `the_element_kinds_match_the_format_version` holds the list), and a new field whose loss would
 /// matter. An earlier build then says the file is from a newer version instead of failing on it or, worse, opening
 /// it and saving it back without the new data.
-const FORMAT_VERSION: i64 = 34;
+const FORMAT_VERSION: i64 = 45;
 
 /// The backups a new project keeps, and the most that can be asked for.
 pub const DEFAULT_BACKUPS: u32 = 5;
@@ -214,7 +225,7 @@ mod tests {
     /// Every element kind the project file can hold, as of FORMAT_VERSION. A kind added to `Element` without this
     /// list (and so the version) being touched fails here: an earlier build could not read such a file and has to
     /// be told it is from a newer version.
-    const KINDS: (i64, &str) = (34, "Level WallType FloorType Wall Floor RoofType Roof View ViewTemplate Family FamilyType FamilyInstance ObjectStyles LineWeights LinePattern FillPattern Material ProjectLocation ElevationMarker Grid GridType AnnotationFamily LevelType Dimension DimensionType Spot SpotType Section ViewType ViewMarkerType DetailLine DetailRegion FilledRegionType TextNote TextNoteType GlobalParam GroupType GroupInstance GroupArray ProjectInfo Sheet Viewport SheetCollection SheetSchedule ProjectParameter Room RoomSeparation RoomTag RoomSettings Revision RevisionSettings RevisionCloud RevisionTag ElementTag CeilingType Ceiling AreaScheme AreaBoundary Area AreaTag ColorFillScheme ColorFillLegend StairType Stair RailingType Railing RampType Ramp ToposolidType Toposolid ContourLabel PropertyLine LineMarking ParkingRow Kerb KerbRamp CadImport ViewFilter StructuralType StructuralColumn Beam BeamSystem Truss PropertyLineTag Phasing DesignOptions LegendComponent AnnotationSymbol ImageItem ModelLine RefPlane WallFoundationType WallFoundation IsolatedFootingType IsolatedFooting SlabEdgeType SlabEdge ModelText KeynoteTable");
+    const KINDS: (i64, &str) = (45, "Level WallType FloorType Wall Floor RoofType Roof View ViewTemplate Family FamilyType FamilyInstance ObjectStyles LineWeights LinePattern FillPattern Material ProjectLocation ElevationMarker Grid GridType AnnotationFamily LevelType Dimension DimensionType Spot SpotType Section ViewType ViewMarkerType DetailLine DetailRegion FilledRegionType TextNote TextNoteType GlobalParam GroupType GroupInstance GroupArray ProjectInfo Sheet Viewport SheetCollection SheetSchedule ProjectParameter Room RoomSeparation RoomTag RoomSettings Revision RevisionSettings RevisionCloud RevisionTag ElementTag CeilingType Ceiling AreaScheme AreaBoundary Area AreaTag ColorFillScheme ColorFillLegend StairType Stair RailingType Railing RampType Ramp ToposolidType Toposolid ContourLabel PropertyLine LineMarking ParkingRow Kerb KerbRamp CadImport ViewFilter StructuralType StructuralColumn Beam BeamSystem Truss PropertyLineTag Phasing DesignOptions LegendComponent AnnotationSymbol ImageItem ModelLine RefPlane WallFoundationType WallFoundation IsolatedFootingType IsolatedFooting SlabEdgeType SlabEdge ModelText KeynoteTable Callout GeometryJoin RoofSweepType RoofSweep StackedWallType StackedWall SoffitType Soffit Shaft ScopeBox Matchline ViewReference");
 
     #[test]
     fn the_element_kinds_match_the_format_version() {

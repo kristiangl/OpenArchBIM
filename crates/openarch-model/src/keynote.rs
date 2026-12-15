@@ -99,6 +99,7 @@ impl Document {
             Some(Element::Floor(f)) => self.floor_type(f.floor_type).map(|t| info(&t.info)),
             Some(Element::Roof(r)) => self.roof_type(r.roof_type).map(|t| info(&t.info)),
             Some(Element::Ceiling(c)) => self.ceiling_type(c.ceiling_type).map(|t| info(&t.info)),
+            Some(Element::Soffit(s)) => self.soffit_type(s.soffit_type).map(|t| info(&t.info)),
             Some(Element::FamilyInstance(i)) => self.instance_family(i).and_then(|(_, ty)| match ty.values.get("Keynote") {
                 Some(crate::family::ParamValue::Text(s)) => Some(s.clone()),
                 _ => None,

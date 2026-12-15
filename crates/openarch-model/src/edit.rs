@@ -375,6 +375,28 @@ impl Document {
     /// Move, Rotate or Mirror elements, or copy them transformed. Returns the ids of
     /// the elements that now sit in the new place (the copies when `opt.copy`).
     pub fn transform_elements(&mut self, ids: &[Id], x: Xform, opt: EditOptions) -> Result<Vec<Id>, String> {
+        // callouts move by their box (a plan callout's crop follows); they are not copied, turned or mirrored
+        let callouts: Vec<Id> = ids.iter().copied().filter(|i| self.callout(*i).is_some()).collect();
+        if !callouts.is_empty() {
+            if opt.copy || !matches!(x, Xform::Move { .. }) {
+                return Err("Callouts move; they do not copy, rotate or mirror. Draw another callout to make a new view.".into());
+            }
+            let rest: Vec<Id> = ids.iter().copied().filter(|i| !callouts.contains(i)).collect();
+            return self.grouped("Move", |doc| {
+                for &c in &callouts {
+                    let co = doc.callout(c).cloned().ok_or("not a callout")?;
+                    let pt = |p: Point| serde_json::json!({ "x": x.apply(p).x, "y": x.apply(p).y });
+                    let mut patch = serde_json::json!({ "min": pt(co.min), "max": pt(co.max) });
+                    if let Some(h) = co.head { patch["head"] = pt(h); }
+                    if let Some(e) = co.elbow { patch["elbow"] = pt(e); }
+                    if !co.sketch.is_empty() { patch["sketch"] = serde_json::Value::Array(co.sketch.iter().map(|p| pt(*p)).collect()); }
+                    doc.patch_callout(c, &patch)?;
+                }
+                let mut out = if rest.is_empty() { vec![] } else { doc.transform_elements(&rest, x, opt)? };
+                out.extend(callouts.iter().copied());
+                Ok(out)
+            });
+        }
         // a toposolid's sub-divisions go with it; one that goes on its own has to stay on its toposolid
         let mut with: Vec<Id> = ids.to_vec();
         for &i in ids {
@@ -428,7 +450,7 @@ impl Document {
         let mut details = vec![];
         for &id in &set {
             match self.get(id) {
-                Some(Element::StructuralColumn(_))|Some(Element::Beam(_))|Some(Element::BeamSystem(_))|Some(Element::Truss(_))|Some(Element::Room(_))|Some(Element::RoomTag(_))|Some(Element::RoomSeparation(_))|Some(Element::RevisionCloud(_))|Some(Element::RevisionTag(_))|Some(Element::ElementTag(_))|Some(Element::Ceiling(_))|Some(Element::Toposolid(_))|Some(Element::ContourLabel(_))|Some(Element::PropertyLine(_))|Some(Element::LineMarking(_))|Some(Element::ParkingRow(_))|Some(Element::Kerb(_))|Some(Element::KerbRamp(_))|Some(Element::CadImport(_))|Some(Element::Stair(_))|Some(Element::Railing(_))|Some(Element::Ramp(_))|Some(Element::Area(_))|Some(Element::AreaTag(_))|Some(Element::AreaBoundary(_))|Some(Element::ColorFillLegend(_))|Some(Element::DetailLine(_)) | Some(Element::DetailRegion(_)) | Some(Element::TextNote(_)) | Some(Element::LegendComponent(_)) | Some(Element::AnnotationSymbol(_)) | Some(Element::ImageItem(_)) | Some(Element::ModelLine(_)) | Some(Element::RefPlane(_)) | Some(Element::WallFoundation(_)) | Some(Element::IsolatedFooting(_)) | Some(Element::SlabEdge(_)) | Some(Element::ModelText(_)) => details.push(id),
+                Some(Element::StructuralColumn(_))|Some(Element::Beam(_))|Some(Element::BeamSystem(_))|Some(Element::Truss(_))|Some(Element::Room(_))|Some(Element::RoomTag(_))|Some(Element::RoomSeparation(_))|Some(Element::RevisionCloud(_))|Some(Element::RevisionTag(_))|Some(Element::ElementTag(_))|Some(Element::Ceiling(_))|Some(Element::Soffit(_))|Some(Element::Shaft(_))|Some(Element::ScopeBox(_))|Some(Element::Matchline(_))|Some(Element::ViewReference(_))|Some(Element::Toposolid(_))|Some(Element::ContourLabel(_))|Some(Element::PropertyLine(_))|Some(Element::LineMarking(_))|Some(Element::ParkingRow(_))|Some(Element::Kerb(_))|Some(Element::KerbRamp(_))|Some(Element::CadImport(_))|Some(Element::Stair(_))|Some(Element::Railing(_))|Some(Element::Ramp(_))|Some(Element::Area(_))|Some(Element::AreaTag(_))|Some(Element::AreaBoundary(_))|Some(Element::ColorFillLegend(_))|Some(Element::DetailLine(_)) | Some(Element::DetailRegion(_)) | Some(Element::TextNote(_)) | Some(Element::LegendComponent(_)) | Some(Element::AnnotationSymbol(_)) | Some(Element::ImageItem(_)) | Some(Element::ModelLine(_)) | Some(Element::RefPlane(_)) | Some(Element::WallFoundation(_)) | Some(Element::IsolatedFooting(_)) | Some(Element::SlabEdge(_)) | Some(Element::ModelText(_)) => details.push(id),
                 Some(Element::Wall(_)) => walls.push(id),
                 Some(Element::Floor(_)) => floors.push(id),
                 Some(Element::FamilyInstance(_)) => insts.push(id),
@@ -486,6 +508,7 @@ impl Document {
         let mut new_details: Vec<(Id,Element)> = vec![];
 
         // detail lines and regions are curves in their view: they carry the change as it is
+        let mut new_names: Vec<String> = vec![];
         for &id in &details {
             let e = match self.get(id) {
                 Some(Element::Room(r))=>{let mut r=r.clone();r.at=r.at.map(|p|x.apply(p));r.pinned=r.pinned&&!opt.copy;if opt.copy{r.ifc.guid=crate::element::new_ifc_guid();}Element::Room(r)},
@@ -535,6 +558,45 @@ impl Document {
                     c.grid_angle_deg = (c.grid_angle_deg + turn).rem_euclid(360.0);
                     if opt.copy { c.pinned = false; c.mark.clear(); c.ifc.guid = new_ifc_guid(); }
                     Element::Ceiling(c)
+                }
+                Some(Element::Soffit(s)) => {
+                    let mut s = s.clone();
+                    s.loops = s.loops.iter().map(|l| l.iter().map(|k| k.transform(x)).collect()).collect();
+                    if let Some(a) = &mut s.slope { a.tail = x.apply(a.tail); a.head = x.apply(a.head); }
+                    if opt.copy { s.pinned = false; s.mark.clear(); s.ifc.guid = new_ifc_guid(); }
+                    Element::Soffit(s)
+                }
+                // a scope box's centre carries the change and its turn follows; a mirror turns it the other way
+                Some(Element::ScopeBox(b)) => {
+                    let mut b = b.clone();
+                    b.centre = x.apply(b.centre);
+                    b.rotation_deg = if mirror { (2.0 * axis_deg - b.rotation_deg).rem_euclid(360.0) } else { (b.rotation_deg + turn).rem_euclid(360.0) };
+                    if opt.copy {
+                        b.pinned = false;
+                        let mut n = 1;
+                        b.name = loop { let c = format!("Scope Box {n}"); if !self.scope_boxes().iter().any(|(_, s)| s.name == c) && !new_names.contains(&c) { break c; } n += 1; };
+                        new_names.push(b.name.clone());
+                    }
+                    Element::ScopeBox(b)
+                }
+                // a matchline's points carry the change as they are
+                Some(Element::Matchline(m)) => {
+                    let mut m = m.clone();
+                    m.points = m.points.iter().map(|p| x.apply(*p)).collect();
+                    m.pinned = m.pinned && !opt.copy;
+                    Element::Matchline(m)
+                }
+                // a view reference moves by its point and turns with a rotate; a mirror is refused (it would read backwards)
+                Some(Element::ViewReference(r)) => {
+                    if matches!(x, Xform::Mirror { .. }) { return Err("View references move, copy and rotate; they do not mirror.".into()); }
+                    Element::ViewReference(crate::matchline::ViewReference { at: x.apply(r.at), rotation_deg: (r.rotation_deg + turn).rem_euclid(360.0), pinned: r.pinned && !opt.copy, ..r.clone() })
+                }
+                Some(Element::Shaft(s)) => {
+                    let mut s = s.clone();
+                    s.loops = s.loops.iter().map(|l| l.iter().map(|k| k.transform(x)).collect()).collect();
+                    s.symbolic = s.symbolic.iter().map(|k| k.transform(x)).collect();
+                    if opt.copy { s.pinned = false; s.mark.clear(); s.ifc.guid = new_ifc_guid(); }
+                    Element::Shaft(s)
                 }
                 // a stair's runs carry the change; a mirror swaps the side each run's location line is on
                 Some(Element::Stair(s)) => {
@@ -748,9 +810,20 @@ impl Document {
         for &id in &roofs {
             let Some(Element::Roof(r)) = self.get(id) else { continue };
             let mut nr = r.clone();
-            let crate::roof::RoofShape::Footprint { loops } = &mut nr.shape;
-            for e in loops.iter_mut().flatten() {
-                e.curve = e.curve.transform(x);
+            match &mut nr.shape {
+                crate::roof::RoofShape::Footprint { loops } => {
+                    for e in loops.iter_mut().flatten() {
+                        e.curve = e.curve.transform(x);
+                    }
+                }
+                // the work plane goes with it: its point, and both directions as vectors
+                crate::roof::RoofShape::Extrusion(ex) => {
+                    let o = x.apply(ex.origin);
+                    let dir = |v: [f64; 2]| { let q = x.apply(Point::new(ex.origin.x + v[0], ex.origin.y + v[1])); [q.x - o.x, q.y - o.y] };
+                    ex.right = dir(ex.right);
+                    ex.normal = dir(ex.normal);
+                    ex.origin = o;
+                }
             }
             // a shaped roof's points go with it; their heights stay
             for p in nr.points.iter_mut() {

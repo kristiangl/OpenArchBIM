@@ -11,7 +11,7 @@ const Elev = (() => {
   const cb = {
     select: () => {}, addLevel: () => {}, moveLevel: () => {}, setExtent: () => {}, toggleBubble: () => {}, levelElbow: () => {}, gridElbow: () => {},
     prompt: () => {}, cursor: () => {}, renameLevel: () => {}, editElevation: () => {},
-    addGrid: () => {}, addSection: () => {}, cropSection: () => {}, moveBy: () => {}, toggleLevelLock: () => {}, tempSettings: () => ({}),
+    addGrid: () => {}, addSection: () => {}, addCallout: () => {}, cropSection: () => {}, moveBy: () => {}, toggleLevelLock: () => {}, tempSettings: () => ({}),
     dimCall: () => null, dimRefresh: () => {}, dimText: () => {}, place: () => {}, placeSize: () => null,
     arrayOptions: () => ({ arrayCount: 2, arrayMoveTo: "second", arrayConstrain: false }), array: () => {},
     editGroup: () => {}, groupPick: () => {}, placeGroup: () => {}, curtainCall: () => {},
@@ -481,6 +481,9 @@ const Elev = (() => {
   // ---- the crop region: a thin line that prints while Crop View and Crop Region Visible are on. Picked (a click on
   // its line), a section's crop has a grip on each side: its width is the section line, its height a range of levels.
   let secStart = null; // the Section tool's first click { u, z }
+  let calloutStart = null; // the Callout tool's first corner { x: along, y: up }
+  // what Callouts (callouts.js) needs of this view: its points are { x: along the view, y: up }
+  const calloutHost = () => ({ data, k: cam.s, printing, toScreen: (p) => toScreen(p.x, p.y), toWorld: (sx, sy) => { const w = toWorld(sx, sy); return { x: w.u, y: w.z }; }, call: (m, p) => cb.dimCall(m, p), refresh: () => cb.dimRefresh() });
   const secPoint = (sx, sy) => { const w = toWorld(sx, sy); return { u: Math.round(w.u), z: Math.round(w.z) }; };
   let cropBoxes = [], cropDrag = null, cropSel = false; // grips in screen pixels; { side, v, moved } while one is dragged
   const cropShown = () => !!(data && data.frame && (!data.crop || (data.crop.enabled && data.crop.visible)));
@@ -505,7 +508,7 @@ const Elev = (() => {
     if (ctx.oaTag) ctx.oaTag({ cat: "Viewports", sub: null, kind: "projection" });
     ctx.strokeStyle = picked ? accent : printing ? "#000" : css("--text"); ctx.lineWidth = picked ? 1.5 : Plan.thinLines ? 1 : Math.max(1, Pen.w(0.18, k())); ctx.setLineDash([]);
     ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
-    if (picked && tool === "select" && data.section && !data.section.pinned && data.crop && data.crop.enabled) {
+    if (picked && tool === "select" && data.section && !data.section.pinned && !data.callout_of && data.crop && data.crop.enabled) {
       const g = [["left", a.x, (a.y + b.y) / 2], ["right", b.x, (a.y + b.y) / 2], ["top", (a.x + b.x) / 2, a.y], ["bottom", (a.x + b.x) / 2, b.y]];
       ctx.fillStyle = css("--view-bg");
       for (const [side, x, y] of g) { ctx.fillRect(x - 4, y - 4, 8, 8); ctx.strokeRect(x - 4, y - 4, 8, 8); cropBoxes.push({ side, x, y }); }
@@ -1233,6 +1236,8 @@ const Elev = (() => {
     Tags.draw(ctx, data, (p) => toScreen(p.x, p.y), cam.s, sel);
     Symbols.draw(ctx, data, (p) => toScreen(p.x, p.y), cam.s, sel);
     Images.draw(ctx, data, (p) => toScreen(p.x, p.y), cam.s, sel);
+    Callouts.draw(ctx, calloutHost(), sel);
+    if (tool === "callout" && calloutStart && mouse && !printing) { const w = toWorld(mouse.x, mouse.y); Callouts.drawPreview(ctx, calloutHost(), calloutStart, { x: w.u, y: w.z }); }
     // Work Plane > Show: the work plane as a light grid over the view, and its name
     if (showWP && data.work_plane) {
       const { w, h } = size();
@@ -1350,7 +1355,7 @@ const Elev = (() => {
     for (const it of data.items || []) test([...it.polys.flat(), ...it.lines.flat()], it.id);
     for (const l of data.levels || []) test([[l.u0, l.z], [l.u1, l.z]], l.id);
     for (const g of data.grids || []) test([[g.u, g.z0], [g.u, g.z1]], g.id);
-    for (const d of [...Det.elements(), ...Revisions.elements(data, cam.s), ...Tags.elements(data), ...Symbols.elements(data), ...Images.elements(data)]) test((d.rings || [d.ring]).flat(), d.id);
+    for (const d of [...Det.elements(), ...Revisions.elements(data, cam.s), ...Tags.elements(data), ...Symbols.elements(data), ...Images.elements(data), ...Callouts.elements(calloutHost())]) test((d.rings || [d.ring]).flat(), d.id);
     if (ev.shiftKey) ids.forEach((i) => sel.delete(i));
     else if (ev.ctrlKey) ids.forEach((i) => sel.add(i));
     else sel = ids;
@@ -1386,11 +1391,12 @@ const Elev = (() => {
     if (data && e.button === 0 && EDims.lockDown(e.offsetX, e.offsetY)) { down = null; return; }
     if (tool === "select" && data && e.button === 0 && EDims.down(e.offsetX, e.offsetY)) { down = null; return; }
     if (tool === "select" && data && e.button === 0 && ESpots.down(e.offsetX, e.offsetY)) { down = null; return; }
+    if (tool === "select" && data && e.button === 0 && Callouts.down(calloutHost(), e.offsetX, e.offsetY, sel)) { down = null; return; }
     // a selected tag's leader end and elbow, as in plans (tags here are in view mm along the view and up)
     if (tool === "select" && data && e.button === 0 && Tags.gripDown(e.offsetX, e.offsetY, { data: () => data, selection: () => sel, toScreen: (p) => toScreen(p.x, p.y), toWorld: (x, y) => { const w = toWorld(x, y); return { x: w.u, y: w.z }; }, render })) { down = null; return; }
     if (tool === "select" && data) {
       // pressing on a selected detail line, region or text note and moving carries the selected ones
-      const dids = new Set([...Det.elements(),...Revisions.elements(data,cam.s),...Tags.elements(data), ...Symbols.elements(data), ...Images.elements(data)].map((x) => x.id)), at = detailAt(e.offsetX, e.offsetY);
+      const dids = new Set([...Det.elements(),...Revisions.elements(data,cam.s),...Tags.elements(data), ...Symbols.elements(data), ...Images.elements(data), ...Callouts.elements(calloutHost())].map((x) => x.id)), at = detailAt(e.offsetX, e.offsetY);
       if (at.some((i) => sel.has(i)) && [...sel].every((i) => dids.has(i))) down.drag = { ids: [...sel], p0: snap(e.offsetX, e.offsetY) };
       const cg = cropBoxes.find((q) => Math.abs(e.offsetX - q.x) <= 7 && Math.abs(e.offsetY - q.y) <= 7);
       if (cg) { cropDrag = { side: cg.side, v: 0, moved: false }; down = null; return; }
@@ -1442,6 +1448,7 @@ const Elev = (() => {
     if (Det.dragging) { Det.gripMove(e.offsetX, e.offsetY); return; }
     if (EDims.dragging) { EDims.dragMove(e.offsetX, e.offsetY); return; }
     if (ESpots.dragging) { ESpots.dragMove(e.offsetX, e.offsetY); return; }
+    if (Callouts.dragging) { Callouts.move(calloutHost(), e.offsetX, e.offsetY); render(); return; }
     if (Tags.dragging) { Tags.gripMove(e.offsetX, e.offsetY); return; }
     if (tool === "spot") { ESpots.move(e.offsetX, e.offsetY); return; }
     if (tool === "dimension") { const p = toWorld(e.offsetX, e.offsetY); cb.cursor(`${Math.round(p.u)}, ${fmtElev(p.z - datum())}`); EDims.move(e.offsetX, e.offsetY); return; }
@@ -1544,6 +1551,7 @@ const Elev = (() => {
     if (Det.dragging) { down = null; Det.gripUp(); return; }
     if (EDims.dragging) { down = null; EDims.up(e.offsetX, e.offsetY); return; }
     if (ESpots.dragging) { down = null; ESpots.up(e.offsetX, e.offsetY); return; }
+    if (Callouts.dragging) { down = null; Callouts.up(calloutHost()); return; }
     if (Tags.dragging) { down = null; Tags.gripUp(e.offsetX, e.offsetY); return; }
     if (Sketch.gripDragging && tool === "sketch") { down = null; Sketch.gripUp(); return; }
     if (detDrag) {
@@ -1676,6 +1684,12 @@ const Elev = (() => {
       const jt = joinAt(e.offsetX, e.offsetY);
       if (jt) { down = null; cb.curtainCall("toggle_curtain_join", { wall: jt.wall, k: jt.k, j: jt.j }); return; }
       if (tool === "grid") cb.addGrid(gridU(e.offsetX).u);
+      else if (tool === "callout") {
+        const w = toWorld(e.offsetX, e.offsetY), p = { x: Math.round(w.u), y: Math.round(w.z) };
+        if (!calloutStart) { calloutStart = p; cb.prompt(promptText()); }
+        else if (Math.abs(p.x - calloutStart.x) >= 50 && Math.abs(p.y - calloutStart.y) >= 50) { const a = calloutStart; calloutStart = null; cb.addCallout([a.x, a.y], [p.x, p.y]); }
+        render();
+      }
       else if (tool === "section") {
         const p = secPoint(e.offsetX, e.offsetY);
         if (!secStart) { secStart = p; cb.prompt(promptText()); }
@@ -1695,6 +1709,7 @@ const Elev = (() => {
     if (tool === "sketch") { Sketch.dblclick(); return; }
     if (tool !== "select" || !data) return;
     if (EDims.dblclick(e.offsetX, e.offsetY)) return; // a dimension's text dialog is open
+    if (Callouts.dblclick(calloutHost(), e.offsetX, e.offsetY, sel)) return; // the callout's view opened
     // double-clicking a group opens it in Edit Group
     const gh = hoverPick(e.offsetX, e.offsetY);
     if (gh !== null && modelGroups.some((g) => g.id === gh)) { cb.editGroup(gh); return; }
@@ -1727,6 +1742,7 @@ const Elev = (() => {
 
   function setTool(t) {
     secStart = null;
+    calloutStart = null;
     if (t !== "text") Det.clearPicks();
     if (t !== "noteleader") Det.stopLeader();
     if (t !== "dimension") EDims.stop();
@@ -1734,7 +1750,7 @@ const Elev = (() => {
     tool = t; typed = ""; candTab = 0; hover = null; band = null; cgHover = null; segHover = null;
     if (t !== "cgsegments") segLine = null;
     ed = isEdit() ? newEd() : null;
-    canvas.style.cursor = ["section", "curtaingrid", "cgsegments", "level", "grid", "text", "noteleader", "sketch", "dimension", "spot", "door", "window", "groupplace"].includes(t) || isEdit() ? "crosshair" : "default";
+    canvas.style.cursor = ["callout", "section", "curtaingrid", "cgsegments", "level", "grid", "text", "noteleader", "sketch", "dimension", "spot", "door", "window", "groupplace"].includes(t) || isEdit() ? "crosshair" : "default";
     cb.prompt(promptText());
     if (typeof cb.tool === "function") cb.tool(t);
     render();
@@ -1748,6 +1764,7 @@ const Elev = (() => {
     if (tool === "groupplace") return groupPlace ? `Click to place ${groupPlace.name} by its origin. Esc to stop.` : "Pick a group to place.";
     if (tool === "level") return typed ? `Elevation ${typed}. Press Enter to place the level, Esc to clear.` : "Level: click at the height of the new level, or type its elevation and press Enter. Esc to finish.";
     if (tool === "grid") return "Grid: click where the grid line goes (it takes the face of a wall or an opening's side under the cursor). It runs away from the view. Esc to finish.";
+    if (tool === "callout") return calloutStart ? "Click the opposite corner of the callout. It makes a view of what is inside the box. Esc cancels." : "Callout: click one corner of the box to call out.";
     if (tool === "section") return secStart ? "Click the other end of the section line." : "Section: click the start of the line, drawn up or down the view. The section cuts across this view and looks along it.";
     if (tool === "curtaingrid") {
       const how = { all: "All Segments", one: "One Segment", except: "All Except Picked" }[cgMode];
@@ -1779,7 +1796,7 @@ const Elev = (() => {
   function detailAt(sx, sy) {
     if (!data) return [];
     const p = W(sx, sy), out = [];
-    for (const e of [...Det.elements(),...Revisions.elements(data,cam.s),...Tags.elements(data), ...Symbols.elements(data), ...Images.elements(data)]) {
+    for (const e of [...Det.elements(),...Revisions.elements(data,cam.s),...Tags.elements(data), ...Symbols.elements(data), ...Images.elements(data), ...Callouts.elements(calloutHost())]) {
       const rings = e.rings || [e.ring];
       const hit = e.kind === "region" ? rings.reduce((n, r) => n + (inRing(p, r) ? 1 : 0), 0) % 2 === 1 : rings.some((r) => inRing(p, r));
       if (hit && !out.includes(e.id)) out.push(e.id);
@@ -2047,6 +2064,7 @@ const Elev = (() => {
           return true;
         }
       }
+      if (tool === "callout" && e.key === "Escape") { if (calloutStart) { calloutStart = null; cb.prompt(promptText()); render(); } else setTool("select"); return true; }
       if (tool === "section" && e.key === "Escape") { if (secStart) { secStart = null; cb.prompt(promptText()); render(); } else setTool("select"); return true; }
       if ((tool === "grid" || tool === "door" || tool === "window" || tool === "curtaingrid") && e.key === "Escape") { setTool("select"); return true; }
       if (tool === "cgsegments" && (e.key === "Escape" || e.key === "Enter")) {

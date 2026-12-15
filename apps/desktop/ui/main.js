@@ -118,6 +118,11 @@ const COMMANDS = {
   wall: async () => { if (await ensurePlan("A wall")) Plan.setTool("wall"); },
   floor: () => startFloorSketch(null),
   roof: () => startRoofSketch(null),
+  "roof-fascia": () => startRoofSweep("fascia"),
+  "roof-soffit": () => Soffits.startSketch(null),
+  "roof-extrusion": () => startRoofExtrusion(),
+  shaft: () => Shafts.startSketch(null),
+  "roof-gutter": () => startRoofSweep("gutter"),
   "det-line": () => { app.insulationOn = false; startDetailLines(null, "line"); },
   "ref-plane": () => RefPlanes.start(),
   "m-units": () => ProjUnits.open(),
@@ -174,12 +179,17 @@ const COMMANDS = {
   grid: () => startGridTool(),
   "v-elev": () => startElevationTool(),
   "v-section": () => startSectionTool(),
+  "v-callout": () => startCalloutTool(),
   "split-segment": () => { const s = selectedSection(); if (s) Plan.startSplitSegment(s.id); },
   door: () => startPlacement("door"),
   component: () => startComponentTool(),
   "site-component": () => startComponentTool(SITE_COMPONENT_CATEGORIES),
   "parking-component": () => startComponentTool(["Parking"]),
   window: () => startPlacement("window"),
+  "join-geom": () => startJoinTool("join"),
+  "sel-box": () => selectionBox(),
+  "join-switch": () => startJoinTool("switch"),
+  "unjoin-geom": () => startJoinTool("unjoin"),
   wjoin: async () => { if (await ensurePlan("Wall Joins")) Plan.setTool("joins"); },
   del: () => deleteSelection(),
   mv: () => startEditTool("move"),
@@ -217,6 +227,7 @@ const COMMANDS = {
   "m-phases": () => Phases.open(),
   "m-options": () => DesignOpts.open(),
   "m-warnings": () => Warnings.open(),
+  "m-purge": () => purgeUnusedDialog(),
   "m-addset": () => DesignOpts.addToSet(),
   "m-pickedit": () => DesignOpts.pickToEdit(),
   demolish: () => Phases.demolish(),
@@ -258,7 +269,14 @@ const COMMANDS = {
   "m-linepatterns": () => openPatterns("line"),
   "m-fillpatterns": () => openPatterns("fill"),
   "v-template": () => Templates.manage(),
+  "v-shortcuts": () => Shortcuts.open(),
+  "v-camera": () => startCamera(),
+  "v-scopebox": () => startScopeBox(),
+  "v-matchline": () => startMatchline(),
+  "v-viewref": () => startViewRef(),
   "v-dup": () => duplicateView(),
+  "v-dup-detail": () => duplicateView(curView(), "with_detailing"),
+  "v-dup-dep": () => { const v = curView(); if (v && !canHaveDependents(v)) { setPrompt("Only plan views can have dependent views so far.", true); return; } duplicateView(v, "dependent"); },
   "v-floorplan": () => newPlanDialog("floor_plan"),
   "v-ceilingplan": () => newPlanDialog("ceiling_plan"),
   "open-log": async () => {
@@ -345,7 +363,8 @@ function editBoundaryTarget() {
   if (app.view.kind !== "plan") return null;
   const info = Plan.selectionInfo();
   for (const [cat, ed] of Object.entries(BOUNDARY_EDITORS)) {
-    if (info[cat] && info[cat].length === 1) { const id = info[cat][0]; return { label: ed.label, run: () => ed.run(id) }; }
+    // fascias and gutters are in Roofs too but have no footprint
+    if (info[cat] && info[cat].length === 1 && !["roofsweep", "soffit"].includes(Plan.kindOf(info[cat][0])) && !(app.info.extruded_roofs || []).includes(info[cat][0])) { const id = info[cat][0]; return { label: ed.label, run: () => ed.run(id) }; }
   }
   return null;
 }
@@ -385,6 +404,8 @@ function modifyEnabled(id) {
     return false;
   }
   if (["sel", "props", "v-vg"].includes(id)) return true;
+  if (id === "sel-box") return app.selection.length > 0 && ["plan", "elevation", "3d"].includes(app.view.kind);
+  if (["join-geom", "join-switch", "unjoin-geom"].includes(id)) return !Sketch.active && ["plan", "elevation", "3d"].includes(app.view.kind);
   if (id.startsWith("paste") || ["clip-copy", "clip-cut", "match-type"].includes(id)) return !Sketch.active && Clip.enabled(id);
   if (id.startsWith("temp-") || ["hide-el", "hide-cat", "reveal", "override-el", "override-cat"].includes(id)) return !Sketch.active && Hide.enabled(id);
   if (Sketch.active) return id === "sel" || id === "del" || !!SKETCH_MODIFY[id];
@@ -432,7 +453,7 @@ const DRAFTING_OK = new Set(["det-line", "det-insulation", "symbol", "north", "s
   "edit-boundary", "det-revcloud", "tag-revision", "mi-pick", "mi-draw", "del", "mv", "cp", "ro", "mi", "of", "tr", "al", "me", "ar", "gp", "det-group",
   "pin", "unpin", "det-comp", "clip-copy", "clip-cut", "paste", "paste-same", "paste-current", "match-type", "create-similar", "reveal", "show-wp", "export",
   "export-ifc", "open-ifc", "import-ifc", "project-info", "load-family", "open-log"]);
-const draftingOk = (id) => DRAFTING_OK.has(id) || (/^(m-|temp-|hide-|override-|v-)/.test(id) && !["v-elev", "v-section", "m-addset", "m-pickedit"].includes(id));
+const draftingOk = (id) => DRAFTING_OK.has(id) || (/^(m-|temp-|hide-|override-|v-)/.test(id) && !["v-elev", "v-section", "v-callout", "m-addset", "m-pickedit"].includes(id));
 const projectCommand = (id) => {
   const f = COMMANDS[id];
   if (!f || !inDrafting() || draftingOk(id)) return f;
@@ -471,6 +492,10 @@ function currentContext() {
   if (ms) return ms;
   const cs = Ceilings.selectionContext();
   if (cs) return cs;
+  const sfs = Soffits.selectionContext();
+  if (sfs) return sfs;
+  const shs = Shafts.selectionContext();
+  if (shs) return shs;
   const ts = Topo.selectionContext();
   if (ts) return ts;
   const pc = PropLines.selectionContext();
@@ -498,6 +523,22 @@ function currentContext() {
   if (fs) return fs;
   const rfs = RoofShape.selectionContext();
   if (rfs) return rfs;
+  // one fascia or gutter selected: Add/Remove Segments picks roof edges onto it or off it
+  if (app.view.kind === "plan" && Plan.tool === "select" && app.selection.length === 1 && Plan.kindOf(app.selection[0]) === "roofsweep") {
+    const id = app.selection[0];
+    return { auto: true, key: `roofsweep:${id}`, title: "Fascias and Gutters", groups: [
+      { label: "Profile", items: [{ label: "Add/Remove Segments", icon: "editBoundary", big: true, onclick: () => startRoofSweepSegments(id) }] } ] };
+  }
+  // a member of a stacked wall selected: Break Up turns its walls into walls of their own
+  if (app.view.kind === "plan" && Plan.tool === "select" && app.selection.length === 1 && Plan.stackOf(app.selection[0]) != null) {
+    const id = app.selection[0];
+    return { auto: true, key: `stack:${id}`, title: "Walls", groups: [
+      { label: "Stacked Wall", items: [{ label: "Break Up", icon: "splitSegment", big: true, onclick: () => breakUpStack(id) }] } ] };
+  }
+  // a roof by extrusion: Edit Profile reopens its profile in a view parallel to it
+  const rx = roofExtTarget();
+  if (rx != null) return { auto: true, key: `roofext:${rx}`, title: "Roofs", groups: [
+    { label: "Mode", items: [{ label: "Edit Profile", icon: "editProfile", big: true, onclick: () => startRoofExtrusionEdit(rx) }] } ] };
   const b = editBoundaryTarget();
   if (b) return { auto: true, key: `boundary:${b.label}:${app.selection[0]}`, title: b.label.replace(/^Edit /, ""), groups: [
     { label: "Mode", items: [{ label: b.label, icon: "editBoundary", onclick: b.run }] } ] };
@@ -704,6 +745,8 @@ function renderDocTabs() {
 // and every other command waits for Finish or Cancel.
 const SKETCH_MODIFY = { sel: "select", mv: "move", cp: "copy", ro: "rotate", mi: "mirror", "mi-pick": "mirror", "mi-draw": "mirror", of: "offset", tr: "trim_corner", ts: "trim_single", tm: "trim_single", sp: "split", al: "align" };
 function runCommand(id, e) {
+  // another command ends Join Geometry
+  if (JoinTool.active && !["join-geom", "join-switch", "unjoin-geom"].includes(id)) JoinTool.stop();
   if (Sketch.active) {
     if (SKETCH_MODIFY[id]) {
       if (id === "mi-pick" || id === "mi-draw") Sketch.setOpts({ mirrorMode: id === "mi-pick" ? "pick" : "draw" });
@@ -859,8 +902,12 @@ function renderTree() {
   tree.replaceChildren();
   const v = app.view;
   const leaf = (name, active, onopen, viewId) => ({ name, active, onopen, viewId });
-  const ofKind = (k) => app.info.views.filter((x) => x.view_kind === k);
-  const viewLeaf = (x) => ({ ...leaf(x.name, v.viewId === x.id, () => openView(viewerOf(x.view_kind), x.id), x.id), menu: viewMenu(x) });
+  // dependent views are listed under their primary view
+  const ofKind = (k) => app.info.views.filter((x) => x.view_kind === k && x.parent == null);
+  const viewLeaf = (x) => {
+    const deps = app.info.views.filter((d) => d.parent === x.id);
+    return { ...leaf(x.name, v.viewId === x.id, () => openView(viewerOf(x.view_kind), x.id), x.id), menu: viewMenu(x), ...(deps.length ? { children: deps.map(viewLeaf) } : {}) };
+  };
   // a type of a system family (walls, floors and so on) or a loadable one: picked to show it, Type Properties to edit it
   const typeLeaf = (t) => ({ ...leaf(t.name), pick: t.id, menu: [{ label: "Type Properties...", run: () => openTypeProperties(t.id) }] });
   // a kind's views grouped by type: the default type's under the kind's own heading, every other type's under
@@ -931,8 +978,8 @@ function renderTree() {
       byCat.set("Floors", [{ name: "Floor", children: app.info.floor_types.map(typeLeaf) }]);
       if ((app.info.ceiling_types || []).length) byCat.set("Ceilings", [{ name: "Compound Ceiling", children: app.info.ceiling_types.map(typeLeaf) }]);
       if ((app.info.toposolid_types || []).length) byCat.set("Topography", [{ name: "Toposolid", children: app.info.toposolid_types.map(typeLeaf) }]);
-      byCat.set("Roofs", [{ name: "Basic Roof", children: app.info.roof_types.map(typeLeaf) }]);
-      byCat.set("Walls", [{ name: "Basic Wall", children: app.info.wall_types.map(typeLeaf) }]);
+      byCat.set("Roofs", [{ name: "Basic Roof", children: app.info.roof_types.map(typeLeaf) }, ...((app.info.soffit_types || []).length ? [{ name: "Roof Soffit", children: app.info.soffit_types.map(typeLeaf) }] : [])]);
+      byCat.set("Walls", [{ name: "Basic Wall", children: app.info.wall_types.filter((t) => !t.stacked).map(typeLeaf) }, ...(app.info.wall_types.some((t) => t.stacked) ? [{ name: "Stacked Wall", children: app.info.wall_types.filter((t) => t.stacked).map(typeLeaf) }] : [])]);
       if ((app.info.stair_types || []).length) byCat.set("Stairs", [{ name: "Stair", children: app.info.stair_types.map(typeLeaf) }]);
       if ((app.info.railing_types || []).length) byCat.set("Railings", [{ name: "Railing", children: app.info.railing_types.map(typeLeaf) }]);
       if ((app.info.ramp_types || []).length) byCat.set("Ramps", [{ name: "Ramp", children: app.info.ramp_types.map(typeLeaf) }]);
@@ -965,6 +1012,8 @@ function renderTree() {
           li.classList.add("node");
           if (open.has(n.name)) li.classList.add("open");
           span.onclick = () => { li.classList.toggle("open"); if (pk != null) pickIt(pk); };
+          // a primary view with dependents under it still opens on a double click
+          if (n.onopen) { span.ondblclick = (e) => { e.stopPropagation(); n.onopen(); }; if (n.active) li.classList.add("sel"); }
           const ul = document.createElement("ul");
           build(n.children, ul);
           li.appendChild(ul);
@@ -1054,6 +1103,7 @@ async function createSimilar() {
     case "Floor": if (t != null) app.floorTypeId = t; return go("floor");
     case "Roof": if (t != null) app.roofTypeId = t; return go("roof");
     case "Ceiling": if (t != null) app.ceilingTypeId = t; return go("ceiling");
+    case "Soffit": if (t != null) app.soffitTypeId = t; return go("roof-soffit");
     case "FamilyInstance":
       if (cat === "Doors") { app.doorTypeId = t; return go("door"); }
       if (cat === "Windows") { app.windowTypeId = t; return go("window"); }
@@ -1123,7 +1173,10 @@ Elev.callbacks.contextMenu = (x, y) => viewContextMenu(x, y);
 function viewMenu(x) {
   return [
     { label: "Open", run: () => openView(viewerOf(x.view_kind), x.id) },
-    { label: "Duplicate View", run: async () => { const r = await run("duplicate_view", { id: x.id }); if (r) { await refresh(); setPrompt("View duplicated."); } } },
+    { label: "Duplicate", run: () => duplicateView(x, "duplicate", false) },
+    { label: "Duplicate with Detailing", run: () => duplicateView(x, "with_detailing", false) },
+    { label: "Duplicate as Dependent", disabled: !canHaveDependents(x), run: () => duplicateView(x, "dependent", false) },
+    ...(x.parent != null ? [{ label: "Convert to Independent", run: async () => { if (await run("convert_to_independent", { id: x.id })) { await refresh(); setPrompt(`${x.name} is now an independent view.`); } } }] : []),
     { label: "Rename...", run: () => renameView(x) },
     { sep: true },
     { label: "Properties", run: () => { app.browserSel = x.id; app.selection = []; renderTree(); renderProperties(); } },
@@ -1443,6 +1496,9 @@ async function refreshView(force) {
       app.sceneStyle = scene.visual_style || "shaded";
       app.sceneGraphics = scene.graphics || {};
       app.vp.setMeshes(scene.meshes, app.selection, scene.patterns || {});
+      SectionBoxUI.set(scene.section_box);
+      app.vp.setFarClip?.(scene.far_clip ?? null);
+      draw3DEdit();
       app.sceneIds = new Set(scene.meshes.map((m) => m.id).filter((i) => typeof i === "number"));
       loadAppearances(app.vp, scene.appearances || {});
       // imported CAD drawings, as lines at their levels
@@ -1617,7 +1673,7 @@ Plan.callbacks.addWalls = async (segments) => {
 };
 Plan.callbacks.editFloor = (id) => { app.selection = [id]; Plan.setSelection([id]); startFloorSketch(id); };
 Plan.callbacks.editRoof = (id) => { app.selection = [id]; Plan.setSelection([id]); startRoofSketch(id); };
-Plan.callbacks.select = (ids) => { if (DesignOpts.onSelect(ids)) return; app.browserSel = null; app.selection = ids; app.tdimRefs = {}; app.tdimPins = (ids.length === 1 && app.tdimMemory[ids[0]]) || {}; app.vp?.setSelection(ids); renderProperties(); refreshTempDims(); updateRibbonContext(); refreshGrips3D(); };
+Plan.callbacks.select = (ids) => { if (JoinTool.onSelect(ids)) return; if (DesignOpts.onSelect(ids)) return; app.browserSel = null; app.selection = ids; app.tdimRefs = {}; app.tdimPins = (ids.length === 1 && app.tdimMemory[ids[0]]) || {}; app.vp?.setSelection(ids); renderProperties(); refreshTempDims(); updateRibbonContext(); refreshGrips3D(); };
 
 // ---- temporary dimensions ---------------------------------------------------------
 // The model works out the dimensions and what editing each one does (claude/interaction-tools.md, item 7).
@@ -1945,7 +2001,12 @@ function renderOptionsBar() {
   const secTool = inPlan && Plan.tool === "section";
   // Place Wall and Place Component add their panels to the Modify tab (one pass covers both)
   updateRibbonContext();
-  bar.hidden = !(wallTool || joinTool || editTool || sketchTool || levelTool || elevTool || gridTool || secTool);
+  const geomJoin = JoinTool.active && JoinTool.op === "join";
+  bar.hidden = !(wallTool || joinTool || editTool || sketchTool || levelTool || elevTool || gridTool || secTool || geomJoin);
+  // Join Geometry's one option, in any view it runs in
+  let gj = $("#ob-geomjoin");
+  if (!gj) { gj = document.createElement("span"); gj.id = "ob-geomjoin"; bar.append(gj); }
+  gj.hidden = !geomJoin;
   $("#ob-section").hidden = !secTool;
   $("#ob-grid").hidden = !gridTool;
   $("#ob-level").hidden = !levelTool;
@@ -1954,6 +2015,11 @@ function renderOptionsBar() {
   $("#ob-joins").hidden = !joinTool;
   $("#ob-edit").hidden = !editTool;
   $("#ob-sketch").hidden = !sketchTool;
+  if (geomJoin) {
+    const c = el("input", { type: "checkbox", id: "ob-multiple-join", checked: JoinTool.multiple, onchange: () => { JoinTool.multiple = c.checked; } });
+    gj.replaceChildren(el("label", { title: "Keep the first element and join each element picked after it to it" }, [c, " Multiple Join"]));
+    return;
+  }
   if (secTool) { renderSectionBar(); return; }
   if (gridTool) {
     const go = Plan.gridOptions(), sh = $("#ob-grid-shape"), off = $("#ob-grid-offset");
@@ -2266,6 +2332,14 @@ function drawGrips3D(c) {
     c.beginPath(); c.arc(s.x, s.y, 5, 0, Math.PI * 2); c.fill(); c.stroke();
   }
 }
+// the section box's face grips take a press before anything else in the 3D view
+$("#viewport").addEventListener("pointerdown", (e) => {
+  if (ed3 || e.button !== 0 || app.view.kind !== "3d" || !SectionBoxUI.down(e.offsetX, e.offsetY)) return;
+  e.stopImmediatePropagation();
+  $("#viewport").setPointerCapture(e.pointerId);
+}, true);
+$("#viewport").addEventListener("pointermove", (e) => { if (SectionBoxUI.move(e.offsetX, e.offsetY)) { e.stopImmediatePropagation(); draw3DEdit(); } }, true);
+$("#viewport").addEventListener("pointerup", (e) => { if (SectionBoxUI.dragging) { e.stopImmediatePropagation(); SectionBoxUI.up(); } }, true);
 $("#viewport").addEventListener("pointerdown", (e) => {
   if (ed3 || e.button !== 0 || !grips3.length) return;
   const g = grip3At(e.offsetX, e.offsetY);
@@ -2294,13 +2368,14 @@ $("#viewport").addEventListener("pointerup", async (e) => {
 
 function draw3DEdit() {
   const cv = $("#viewport"), ov = $("#vp-over");
-  const showGrips = !ed3 && grips3.length && app.view.kind === "3d";
+  const showGrips = !ed3 && (grips3.length || SectionBoxUI.box) && app.view.kind === "3d";
   ov.classList.toggle("on", !!ed3 || !!showGrips);
   if (!app.vp) return;
   if (showGrips) {
     ov.width = cv.clientWidth; ov.height = cv.clientHeight;
     const c = ov.getContext("2d");
     c.clearRect(0, 0, ov.width, ov.height);
+    SectionBoxUI.draw(c);
     drawGrips3D(c);
     return;
   }
@@ -2663,6 +2738,213 @@ async function renderSectionBar() {
   pick.onchange = () => { app.secRef.view = Number(pick.value); };
 }
 Plan.callbacks.openView = (viewId) => openView("elevation", viewId);
+// Callout: a box drawn in a plan, section or elevation makes a view of what is inside it (callouts.js)
+// Selection Box: a 3D view (this one, or the default 3D view) boxed round what is selected
+async function selectionBox() {
+  const ids = [...app.selection];
+  if (!ids.length) { setPrompt("Select the elements to box first.", true); return; }
+  let v = app.view.kind === "3d" ? viewById(app.view.viewId) : (app.info.views || []).find((x) => x.view_kind === "three_d" || x.view_kind === "3d");
+  if (!v) { setPrompt("There is no 3D view to box them in.", true); return; }
+  const ok = await run("section_box_selection", { view_id: v.id, ids });
+  if (ok === undefined || ok === null) return;
+  if (app.view.kind !== "3d") await openView(viewerOf(v.view_kind), v.id);
+  await refresh(true);
+  renderProperties();
+  setPrompt("Section box drawn round the selection. Drag its face arrows to adjust it, or untick Section Box in Properties.");
+}
+
+// Join Geometry and its kin: the views keep selecting as usual and the tool takes each pick
+function startJoinTool(kind) {
+  if (Sketch.active) { setPrompt("Finish or cancel the sketch first.", true); return; }
+  if (app.view.kind === "plan") Plan.setTool("select");
+  if (app.view.kind === "elevation") Elev.setTool("select");
+  JoinTool.start(kind);
+}
+
+async function startCalloutTool() {
+  if (Sketch.active) { setPrompt("Finish or cancel the sketch first.", true); return; }
+  if (app.view.kind === "elevation") { Elev.setTool("callout"); setPrompt("Callout: click one corner of the box to call out."); return; }
+  if (app.view.kind === "plan" && !(app.info.views || []).some((v) => v.id === app.view.viewId && ["drafting", "legend"].includes(v.view_kind))) { Plan.setTool("callout"); setPrompt("Callout: click one corner of the box to call out."); return; }
+  setPrompt("A callout is drawn in a plan, section or elevation view: open one first.", true);
+}
+Callouts.onOpen = (viewId) => { const v = (app.info.views || []).find((x) => x.id === viewId); if (v) openView(viewerOf(v.view_kind), viewId); };
+const calloutMade = async (r, host) => {
+  if (!r) return;
+  host.setTool("select");
+  await refresh();
+  app.selection = [r.id]; host.setSelection([r.id]);
+  await renderProperties();
+  updateRibbonContext();
+  setPrompt("Callout created. Double-click its head or open it in the Project Browser to see the view. Drag the corner grips to change what it takes in.");
+};
+// Roof > Fascia and Gutter: each eave picked in a plan is added to the one being made (the first makes it); one
+// picked again comes off. Esc finishes.
+let roofSweepTool = null; // { kind, id }
+async function startRoofSweep(kind) {
+  if (Sketch.active) { setPrompt("Finish or cancel the sketch first.", true); return; }
+  if (app.view.kind !== "plan") { setPrompt("Fascias and gutters are picked along roof edges in a plan view: open one first.", true); return; }
+  roofSweepTool = { kind, id: null };
+  Plan.setTool("roofedge");
+  setPrompt(`Roof: ${kind === "fascia" ? "Fascia" : "Gutter"}: pick the roof edges it runs along. Esc finishes.`);
+}
+// Manage > Purge Unused: what nothing in the project uses, grouped, all ticked; OK removes the ticked ones (one undo
+// step). A family's types are listed under it, and ticking the family ticks them all.
+async function purgeUnusedDialog() {
+  const r = await run("purgeable", {});
+  if (!r) return;
+  const items = r.items;
+  const fams = new Map(items.filter((i) => i.group === "Families" && i.family == null).map((i) => [i.id, i]));
+  openModal("Purge Unused", (body, foot, close) => {
+    const tree = document.createElement("div");
+    tree.id = "purge-tree";
+    tree.style.cssText = "max-height:60vh;overflow:auto;min-width:420px";
+    const boxes = [];
+    const row = (item, depth) => {
+      const l = document.createElement("label");
+      l.style.cssText = `display:block;padding-left:${depth * 18}px`;
+      const c = document.createElement("input");
+      c.type = "checkbox"; c.checked = true; c.dataset.id = item.id;
+      boxes.push(c);
+      // a type listed on its own (its family stays) says which family it is of
+      const fam = item.family != null && depth === 1 ? (app.info.families || []).find((f) => f.id === item.family) : null;
+      l.append(c, " ", (fam ? `${fam.name}: ` : "") + (item.name || "(unnamed)"));
+      return [l, c];
+    };
+    const groups = new Map();
+    for (const i of items) {
+      if (i.group === "Families" && i.family != null && fams.has(i.family)) continue; // under its family
+      if (!groups.has(i.group)) groups.set(i.group, []);
+      groups.get(i.group).push(i);
+    }
+    if (!items.length) tree.textContent = "Nothing in the project is unused.";
+    for (const [g, list] of [...groups].sort((a, b) => a[0].localeCompare(b[0]))) {
+      const d = document.createElement("details");
+      const s = document.createElement("summary");
+      s.textContent = `${g} (${list.length})`;
+      d.append(s);
+      for (const i of list) {
+        const [l, c] = row(i, 1);
+        d.append(l);
+        if (fams.has(i.id)) {
+          const kids = items.filter((k) => k.family === i.id).map((k) => { const [kl, kc] = row(k, 2); d.append(kl); return kc; });
+          c.onchange = () => kids.forEach((k) => { k.checked = c.checked; });
+        }
+      }
+      tree.append(d);
+    }
+    const msg = document.createElement("div");
+    msg.className = "modal-msg";
+    const note = document.createElement("div");
+    note.style.margin = "6px 0";
+    note.textContent = "Purging can leave more unused (a material only a purged type used, say): run it again to find those.";
+    body.append(tree, note, msg);
+    const all = button("Check All", () => boxes.forEach((b) => { b.checked = true; }));
+    const none = button("Check None", () => boxes.forEach((b) => { b.checked = false; }));
+    const ok = button("OK", async () => {
+      const ids = boxes.filter((b) => b.checked).map((b) => Number(b.dataset.id));
+      if (!ids.length) { close(); return; }
+      const res = await run("purge", { ids });
+      if (!res) return;
+      close();
+      await refresh();
+      setPrompt(`Purged ${res.count} unused item${res.count === 1 ? "" : "s"}. Undo brings them back.`);
+    }, true);
+    ok.id = "purge-ok";
+    foot.append(all, none, ok, button("Cancel", close));
+  });
+}
+// View > 3D View > Camera: click where the eye stands in a plan, then what it looks at. The view opens at eye
+// height above the plan's level; Properties sets the eye and target heights.
+async function startCamera() {
+  if (!(await ensurePlan("A camera"))) return;
+  Plan.setTool("camera");
+}
+// View > Scope Box: two corners in a plan. A plan view's Scope Box parameter then crops it to the box.
+async function startScopeBox() {
+  if (!(await ensurePlan("A scope box"))) return;
+  Plan.setTool("scopebox");
+}
+// View > Matchline: click its points in a plan, Enter finishes. It shows in every plan its height takes in.
+async function startMatchline() {
+  if (!(await ensurePlan("A matchline"))) return;
+  Plan.setTool("matchline");
+}
+Plan.callbacks.addMatchline = async (points) => {
+  const r = await run("add_matchline", { points });
+  if (!r) return;
+  Plan.setTool("select");
+  await refresh();
+  app.selection = [r.id]; Plan.setSelection([r.id]); renderProperties(); updateRibbonContext();
+  setPrompt("Matchline made. Place a View Reference beside it to name the view that carries on.");
+};
+// View > View Reference: one click in a plan. Its target starts as another part of the same plan (a dependent of the
+// same primary) when there is one, else another plan; Properties changes it.
+async function startViewRef() {
+  if (!(await ensurePlan("A view reference"))) return;
+  Plan.setTool("viewref");
+}
+Plan.callbacks.addViewRef = async (at) => {
+  const here = curView();
+  const views = app.info.views.filter((x) => x.id !== here?.id && x.view_kind === here?.view_kind);
+  const root = here?.parent ?? here?.id;
+  const target = views.find((x) => x.parent === root || x.id === root) || views[0];
+  if (!target) { setPrompt("A view reference needs another plan view to name.", true); return; }
+  const r = await run("add_view_reference", { view_id: here.id, target: target.id, at });
+  if (!r) return;
+  Plan.setTool("select");
+  await refresh();
+  app.selection = [r.id]; Plan.setSelection([r.id]); renderProperties(); updateRibbonContext();
+  setPrompt(`View reference to ${target.name}. Change its Target View in Properties.`);
+};
+Plan.callbacks.addScopeBox = async (a, b) => {
+  const r = await run("add_scope_box", { a, b });
+  if (!r) return;
+  Plan.setTool("select");
+  await refresh();
+  app.selection = [r.id]; Plan.setSelection([r.id]); renderProperties(); updateRibbonContext();
+  setPrompt("Scope box made. Set a plan's Scope Box in its Properties to crop it to the box.");
+};
+Plan.callbacks.addCamera = async (eye, target) => {
+  const r = await run("add_camera_view", { level_id: curLevelId(), eye, target });
+  if (!r) return;
+  Plan.setTool("select");
+  await refresh();
+  await openView("3d", r.id);
+  setPrompt("Camera view made. Orbit it to look round; Properties sets the eye and target heights.");
+};
+async function breakUpStack(id) {
+  const r = await run("break_up_stack", { id });
+  if (!r) return;
+  await refresh();
+  app.selection = [id]; Plan.setSelection([id]); renderProperties(); updateRibbonContext();
+  setPrompt(`Broken up into ${r.ids.length} walls of their own.`);
+}
+function startRoofSweepSegments(id) {
+  roofSweepTool = { kind: null, id };
+  Plan.setTool("roofedge");
+  updateRibbonContext();
+  setPrompt("Add/Remove Segments: pick roof edges to add, or picked edges to take off. Esc finishes.");
+}
+Plan.callbacks.roofEdge = async (point, tol) => {
+  if (!roofSweepTool) return;
+  const e = await run("roof_edge_at", { point, tol: Math.max(tol, 100) });
+  if (!e) { setPrompt("No roof eave there: pick an edge of a roof that slopes up from it (or of a flat roof).", true); return; }
+  const edge = { roof: e.roof, edge: e.edge };
+  let ok;
+  if (roofSweepTool.id == null) {
+    const r = await run("add_roof_sweep", { kind: roofSweepTool.kind, edges: [edge] });
+    if (r) roofSweepTool.id = r.id;
+    ok = !!r;
+  } else {
+    ok = (await run("toggle_roof_sweep_edge", { id: roofSweepTool.id, edge })) != null;
+  }
+  if (!ok) return;
+  await refresh();
+  app.selection = [roofSweepTool.id]; Plan.setSelection([roofSweepTool.id]); renderProperties();
+  setPrompt("Edge picked. Pick more edges (one picked again comes off), or Esc to finish.");
+};
+Plan.callbacks.addCallout = async (a, b) => calloutMade(await run("add_callout", { view_id: app.view.viewId, a, b }), Plan);
+Elev.callbacks.addCallout = async (a, b) => calloutMade(await run("add_callout", { view_id: app.view.viewId, a, b }), Elev);
 Plan.callbacks.addSection = async (start, end) => {
   const ref = app.secRef.on && app.secRef.view != null ? { reference: app.secRef.view } : {};
   const r = await run("add_section", { level_id: curLevelId(), start, end, ...ref });
@@ -3321,6 +3603,7 @@ $("#qa-measure").onclick = () => {
   if (app.doc !== "project") { setPrompt("Measure works in a project's plan, elevation and section views.", true); return; }
   runCommand("me");
 };
+$("#props-help").onclick = (e) => { e.preventDefault(); Help.guide(); };
 // Help is a drop-down on the top bar, not a ribbon tab
 $("#qa-help").onclick = async (e) => {
   const r = e.currentTarget.getBoundingClientRect();
@@ -3328,6 +3611,9 @@ $("#qa-help").onclick = async (e) => {
   showMenu(r.left, r.bottom, [
     { label: "Check for Updates...", title: v ? `This is version ${v.version}` : "For the installed desktop program", run: () => Updates.check(true) },
     { label: "Open Log Folder", run: () => runCommand("open-log") },
+    { label: "User Guide", title: "Getting started, on the project's GitHub pages", run: () => Help.guide() },
+    { label: "Report a Problem...", title: "Opens a new GitHub issue with the version filled in", run: () => Help.report() },
+    { label: "About OpenArch BIM", run: () => Help.about() },
   ]);
 };
 
@@ -3401,7 +3687,6 @@ function shortcutCommand(projectId) {
   const f = id && commandInDoc(app.doc, id);
   return f ? () => f() : null;
 }
-let keyBuf = "", keyTimer = null;
 // a temporary snap override for the next pick, typed (SE, SM ...) or from the right-click menu
 function snapOverride(code) {
   Snap.setOverride(code);
@@ -3450,18 +3735,12 @@ document.addEventListener("keydown", (e) => {
   if (app.view.kind === "plan" && Plan.key(e)) { e.preventDefault(); return; }
   if (app.view.kind === "3d" && e.key === "Escape" && app.selection.length) { app.selection = []; app.vp?.setSelection([]); Plan.setSelection([]); renderProperties(); updateRibbonContext(); refreshGrips3D(); return; }
   if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); deleteSelection(); return; }
-  // Two letter shortcuts
-  if (/^[a-z]$/i.test(e.key) && !mod) {
-    keyBuf = (keyBuf + e.key.toUpperCase()).slice(-2);
-    clearTimeout(keyTimer);
-    keyTimer = setTimeout(() => (keyBuf = ""), 900);
-    const map = { GR: "grid", LL: "level", WA: "wall", CS: "create-similar", DE: "del", DR: "door", WN: "window", MV: "mv", CO: "cp", RO: "ro", MM: "mi", OF: "of", TR: "tr", AL: "al", ME: "me", PN: "pin", UP: "unpin", HH: "temp-hide-el", HI: "temp-iso-el", HC: "temp-hide-cat", IC: "temp-iso-cat", HR: "temp-reset", EH: "hide-el", VH: "hide-cat", RH: "reveal" };
-    const run = shortcutCommand(map[keyBuf]);
-    if (run) { run(); keyBuf = ""; }
-    else if (app.view.kind === "plan" && Snap.isOverride(keyBuf) && (["wall", "sketch"].includes(Plan.tool) || Plan.isEditTool())) {
-      snapOverride(keyBuf);
-      keyBuf = "";
-    }
+  // keyboard shortcuts (shortcuts.js), then snap overrides while drawing
+  if (/^[a-z0-9]$/i.test(e.key) && !mod) {
+    // the key is the shortcut's, not the dialog's a shortcut may open
+    e.preventDefault();
+    const last = Shortcuts.key(e.key, (cmd) => { const run = shortcutCommand(cmd); if (run) run(); return !!run; });
+    if (last && app.view.kind === "plan" && Snap.isOverride(last) && (["wall", "sketch"].includes(Plan.tool) || Plan.isEditTool())) snapOverride(last);
   }
 });
 
@@ -3553,10 +3832,11 @@ function sketchContext() {
     ];
   const detail = Sketch.kind === "detail" || Sketch.kind === "region";
   // annotation-like sketches (a revision cloud, room separation lines) draw lines only: no walls to pick, no slope
-  const plain = Sketch.kind === "revisioncloud" || Sketch.kind === "roomseparation" || Sketch.kind === "areaboundary";
+  const plain = Sketch.kind === "revisioncloud" || Sketch.kind === "roomseparation" || Sketch.kind === "areaboundary" || Sketch.kind === "shaft";
   const draw = Sketch.DRAW.filter((t) => !(detail || plain) || t.id !== "pick_walls").map((t) => ({ ...t, onclick: () => Sketch.setTool(t.id), on: cur === t.id }));
   const groups = [{ label: "Mode", items: modes }, { label: "Draw", items: draw }];
   if (Sketch.kind === "revisioncloud") groups.push(...Revisions.sketchGroups());
+  if (Sketch.kind === "shaft") groups.push(Shafts.sketchGroup());
 
   // Detail Line and the regions: no slope or span; a line style for new lines and the selected ones
   if (detail) {
@@ -3573,10 +3853,10 @@ function sketchContext() {
     groups.push({ label: "Line Style", items: [{ big: true, node: el("div", { className: "rb-select" }, [s]) }] });
   } else if (!Sketch.isRoof && !plain && Sketch.kind !== "toposolid") {
     // a ceiling slopes like a floor; it has no span direction
-    groups.push({ label: Sketch.kind === "ceiling" ? "Slope" : "Slope and Span", items: Sketch.ANNOTATE.filter((t) => Sketch.kind !== "ceiling" || !/span/i.test(t.id + t.label)).map((t) => ({ ...t, onclick: () => Sketch.setTool(t.id), on: cur === t.id })) });
+    groups.push({ label: ["ceiling", "soffit"].includes(Sketch.kind) ? "Slope" : "Slope and Span", items: Sketch.ANNOTATE.filter((t) => !["ceiling", "soffit"].includes(Sketch.kind) || !/span/i.test(t.id + t.label)).map((t) => ({ ...t, onclick: () => Sketch.setTool(t.id), on: cur === t.id })) });
   }
   if (Sketch.kind === "stairrun") groups.push(Stairs.roleGroup());
-  return { auto: true, key: `sketch:${Sketch.kind}:${Sketch.tool}:${Stairs.role()}`, title: Sketch.title || "Sketch", groups };
+  return { auto: true, key: `sketch:${Sketch.kind}:${Sketch.tool}:${Stairs.role()}:${Sketch.kind === "shaft" && Shafts.isSymbolic()}`, title: Sketch.title || "Sketch", groups };
 }
 const renderSketchRibbon = () => updateRibbonContext();
 
@@ -3702,6 +3982,8 @@ Sketch.callbacks.finish = async (o) => {
   if (o.kind === "revisioncloud") return Revisions.finish(o);
   if (o.kind === "roomseparation") return Spatial.finish(o);
   if (o.kind === "ceiling") return Ceilings.finish(o);
+  if (o.kind === "soffit") return Soffits.finish(o);
+  if (o.kind === "shaft") return Shafts.finish(o);
   if (o.kind === "toposolid") return Topo.finish(o);
   if (o.kind === "propline") return PropLines.finish(o);
   if (o.kind === "linemark" || o.kind === "kerb") return Traffic.finish(o);
@@ -3710,6 +3992,7 @@ Sketch.callbacks.finish = async (o) => {
   if (o.kind === "areaboundary") return Areas.finish(o);
   if (o.kind === "region") return finishRegion(o);
   if (o.kind === "profile") return finishProfile(o);
+  if (o.kind === "roofext") return finishRoofExtrusion(o);
   const roof = o.kind === "roof";
   const r = roof
     ? (o.id ? await run("set_roof_sketch", { id: o.id, edges: o.edges }) : await run("add_roof_sketch", { type_id: app.roofTypeId, level_id: o.levelId, edges: o.edges }))
@@ -3911,6 +4194,67 @@ async function finishProfile(o) {
   renderProperties();
   updateRibbonContext();
   setPrompt("Profile updated.");
+  return true;
+}
+// ---- Roof by Extrusion: an open profile sketched in an elevation or section, run into the view ----
+// The reference level defaults to the highest level, as is usual; the profile's heights are kept relative to it.
+function roofExtLevel() {
+  const ls = app.info.levels || [];
+  if (!ls.some((l) => l.id === app.roofExtLevelId)) app.roofExtLevelId = [...ls].sort((a, b) => b.elevation_mm - a.elevation_mm)[0]?.id;
+  return app.roofExtLevelId;
+}
+function startRoofExtrusion() {
+  if (Sketch.active) { setPrompt("Finish or cancel the sketch first.", true); return; }
+  if (app.view.kind !== "elevation") { setPrompt("Roof by Extrusion: open an elevation or section view, then pick it again. The profile is sketched on that view's plane.", true); return; }
+  roofExtLevel();
+  if (!Number.isFinite(app.roofExtOffset)) app.roofExtOffset = 0;
+  app.selection = []; Elev.setSelection([]);
+  Elev.startSketch({ kind: "roofext", curves: [], tool: "line", title: "Create Extrusion Roof Profile", closed: false });
+  renderSketchUI();
+  renderProperties();
+  setPrompt("Sketch the roof's profile as an open chain of lines (the top of the roof), then Finish. It runs into the view over the building.");
+}
+function roofExtTarget() {
+  if (app.selection.length !== 1 || Sketch.active) return null;
+  const id = app.selection[0];
+  if (!(app.info.extruded_roofs || []).includes(id)) return null;
+  const tool = app.view.kind === "elevation" ? Elev.tool : app.view.kind === "plan" ? Plan.tool : null;
+  return tool === "select" ? id : null;
+}
+async function startRoofExtrusionEdit(id) {
+  if (Sketch.active) { setPrompt("Finish or cancel the sketch first.", true); return; }
+  const tryView = async (vid) => { try { return await Backend.call("roof_extrusion_sketch", { id, view_id: vid }); } catch (e) { return { err: String(e.message || e) }; } };
+  // this view when it is parallel to the profile, else the first elevation or section that is
+  let vid = app.view.kind === "elevation" ? app.view.viewId : null;
+  let r = vid != null ? await tryView(vid) : null;
+  if (!r || r.err) {
+    for (const v of app.info.views.filter((x) => x.view_kind === "elevation" || x.view_kind === "section")) {
+      const t = await tryView(v.id);
+      if (!t.err) { vid = v.id; r = t; break; }
+      if (!r) r = t;
+    }
+  }
+  if (!r || r.err) { setPrompt(r && r.err ? r.err.replace(/^Error: /, "") : "Edit Profile needs an elevation or section parallel to the roof's profile.", true); return; }
+  if (app.view.kind !== "elevation" || app.view.viewId !== vid) await openView("elevation", vid);
+  app.selection = []; Plan.setSelection([]); Elev.setSelection([]);
+  Elev.startSketch({ kind: "roofext", id, curves: r.curves, tool: "select", title: "Edit Extrusion Roof Profile", closed: false });
+  renderSketchUI();
+  renderProperties();
+  setPrompt("Edit Profile: change the roof's profile, then Finish.");
+}
+async function finishRoofExtrusion(o) {
+  const r = o.id
+    ? await run("set_roof_extrusion_sketch", { id: o.id, view_id: Elev.viewId(), curves: o.curves })
+    : await run("add_roof_extrusion", { type_id: app.roofTypeId, level_id: roofExtLevel(), offset_mm: app.roofExtOffset || 0, view_id: Elev.viewId(), curves: o.curves });
+  if (!r) return false;
+  const id = o.id || r.id;
+  Elev.endSketch();
+  endSketchUI();
+  await refresh();
+  app.selection = [id]; Elev.setSelection([id]);
+  renderProperties();
+  updateRibbonContext();
+  setPrompt(o.id ? "Roof profile updated." : "Roof created.");
   return true;
 }
 // ---- Attach Top / Detach Top: selected walls' tops follow a roof's underside ----
@@ -4195,6 +4539,7 @@ async function initViewport() {
     vp.onPick((id, additive) => {
       // design options: what is locked cannot be picked here either
       if (id !== null && DesignOpts.locked(id)) id = null;
+      if (id !== null && JoinTool.onSelect([id])) return;
       const hadSelection = app.selection.length > 0;
       let ids = additive ? [...app.selection] : [];
       if (id !== null) ids = ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id];
@@ -4210,7 +4555,7 @@ async function initViewport() {
     });
     vp.onMenu((x, y) => showMenu(x, y, [...selectionMenuItems(), { label: "Mouse Buttons...", run: () => mouseButtonsDialog(vp) }]));
     // what is drawn over the view follows the camera
-    vp.onRender(() => { if (ed3 || grips3.length) draw3DEdit(); SunUI.draw(); });
+    vp.onRender(() => { if (ed3 || grips3.length || SectionBoxUI.box) draw3DEdit(); SunUI.draw(); });
     pill.textContent = `GPU: ${vp.info}`;
     pill.classList.add("ok");
     const btn = $("#stress");

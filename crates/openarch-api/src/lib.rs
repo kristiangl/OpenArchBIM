@@ -27,6 +27,10 @@ mod rooms;
 mod revisions;
 mod tags;
 mod ceilings;
+mod soffits;
+mod shafts;
+mod scopeboxes;
+mod matchlines;
 mod phasing;
 mod designopt;
 mod sun;
@@ -35,6 +39,9 @@ mod topo;
 mod propline;
 mod cad;
 mod traffic;
+mod callouts;
+mod roofsweeps;
+mod stackwalls;
 mod structural;
 mod areas;
 mod clipboard;
@@ -310,6 +317,17 @@ impl Session {
                 panic!("test fault")
             });
         }
+        // a dependent view shows and takes annotations as its primary does (it draws through its own crop)
+        let remapped;
+        let p = match p.get("view_id").and_then(|v| v.as_u64()).and_then(|v| self.doc.primary_of(v)) {
+            Some(primary) if !matches!(method, "plan" | "place_view" | "view_print" | "duplicate_view" | "patch_view" | "convert_to_independent") => {
+                let mut q = p.clone();
+                q["view_id"] = json!(primary);
+                remapped = q;
+                &remapped
+            }
+            _ => p,
+        };
         // a view's drawing shows its Temporary Hide/Isolate, or Reveal Hidden Elements
         if matches!(method, "plan" | "scene" | "elevation") {
             return self.drawn(method, p, |s| s.handle_inner(method, p));
@@ -336,6 +354,18 @@ impl Session {
         if let Some(r) = self.handle_foundations(method, p) {
             return r;
         }
+        if let Some(r) = self.handle_scope_boxes(method, p) {
+            return r;
+        }
+        if let Some(r) = self.handle_matchlines(method, p) {
+            return r;
+        }
+        if let Some(r) = self.handle_shafts(method, p) {
+            return r;
+        }
+        if let Some(r) = self.handle_soffits(method, p) {
+            return r;
+        }
         if let Some(r) = self.handle_ceilings(method, p) {
             return r;
         }
@@ -355,6 +385,15 @@ impl Session {
             return r;
         }
         if let Some(r) = self.handle_traffic(method, p) {
+            return r;
+        }
+        if let Some(r) = self.handle_roof_sweeps(method, p) {
+            return r;
+        }
+        if let Some(r) = self.handle_stacked_walls(method, p) {
+            return r;
+        }
+        if let Some(r) = self.handle_callouts(method, p) {
             return r;
         }
         if let Some(r) = self.handle_propline(method, p) {
@@ -480,7 +519,12 @@ impl Session {
                 self.doc.patch_view_template(id_of(p, "id")?, p.get("patch").ok_or("missing patch")?)?;
                 Ok(json!({}))
             }
-            "duplicate_view" => Ok(json!({ "id": self.doc.duplicate_view(id_of(p, "id")?)? })),
+            // { id, mode?: "duplicate" | "with_detailing" | "dependent" }
+            "duplicate_view" => {
+                let mode = match p.get("mode") { Some(m) if !m.is_null() => serde_json::from_value(m.clone()).map_err(|e| format!("bad mode: {e}"))?, _ => openarch_model::dependent::DuplicateMode::Duplicate };
+                Ok(json!({ "id": self.doc.duplicate_view_as(id_of(p, "id")?, mode)? }))
+            }
+            "convert_to_independent" => { self.doc.convert_to_independent(id_of(p, "id")?)?; Ok(json!({})) }
             // Annotate > Symbol: the generic annotation families (none yet: the North Arrow comes with the first one)
             "symbol_families" => Ok(json!({ "families": self.doc.symbol_families().iter().map(|(id, f)| json!({ "id": id, "name": f.name })).collect::<Vec<_>>() })),
             // { view_id (a view or a sheet), family_id?, point, rotation_deg? }
@@ -519,6 +563,11 @@ impl Session {
             "split_wall" => {
                 let nid = self.doc.split_wall(id_of(p, "id")?, point_of(p.get("point").ok_or("missing point")?)?, p.get("gap_mm").and_then(|v| v.as_f64()).unwrap_or(0.0))?;
                 Ok(json!({ "id": nid }))
+            }
+            // Camera: { level_id, eye: [x, y], target: [x, y] } -> { id } of a new perspective 3D view
+            "add_camera_view" => {
+                let id = self.doc.add_camera_view(id_of(p, "level_id")?, point_of(p.get("eye").ok_or("missing eye")?)?, point_of(p.get("target").ok_or("missing target")?)?)?;
+                Ok(json!({ "id": id }))
             }
             "default_3d_view" => {
                 use openarch_model::view::ViewKind;
@@ -1548,6 +1597,12 @@ impl Session {
                 let id = self.doc.add_floor(id_of(p, "type_id")?, id_of(p, "level_id")?, pts)?;
                 Ok(json!({ "id": id }))
             }
+            // Purge Unused: what nothing uses -> { items: [{ id, group, name, family }] }; purge { ids } -> { count }
+            "purgeable" => Ok(json!({ "items": self.doc.purgeable() })),
+            "purge" => {
+                let ids: Vec<Id> = p.get("ids").and_then(|v| v.as_array()).ok_or("missing ids")?.iter().filter_map(|v| v.as_u64()).collect();
+                Ok(json!({ "count": self.doc.purge(&ids)? }))
+            }
             "delete" => {
                 let ids: Vec<Id> = p
                     .get("ids")
@@ -2460,6 +2515,20 @@ impl Session {
                 let id = self.doc.add_roof_sketch(id_of(p, "type_id")?, id_of(p, "level_id")?, roof_edges_of(p, "edges")?)?;
                 Ok(json!({ "id": id }))
             }
+            // Roof by Extrusion: { type_id, level_id, offset_mm?, view_id, curves (the view's terms), start_mm?, end_mm? }
+            "add_roof_extrusion" => {
+                let extent = match (p["start_mm"].as_f64(), p["end_mm"].as_f64()) { (Some(a), Some(b)) => Some((a, b)), _ => None };
+                let id = self.doc.add_roof_extrusion(id_of(p, "type_id")?, id_of(p, "level_id")?, p["offset_mm"].as_f64().unwrap_or(0.0), id_of(p, "view_id")?, &curves_of(p, "curves")?, extent)?;
+                Ok(json!({ "id": id }))
+            }
+            "roof_extrusion_sketch" => {
+                let curves = self.doc.roof_extrusion_sketch(id_of(p, "id")?, id_of(p, "view_id")?)?;
+                Ok(json!({ "curves": curves.iter().map(describe_curve).collect::<Vec<_>>() }))
+            }
+            "set_roof_extrusion_sketch" => {
+                self.doc.set_roof_extrusion_sketch(id_of(p, "id")?, id_of(p, "view_id")?, &curves_of(p, "curves")?)?;
+                Ok(json!({}))
+            }
             "set_roof_sketch" => {
                 self.doc.set_roof_sketch(id_of(p, "id")?, roof_edges_of(p, "edges")?)?;
                 Ok(json!({}))
@@ -2505,6 +2574,24 @@ impl Session {
                     }
                     Ok(())
                 })?;
+                Ok(json!({}))
+            }
+            // Join Geometry: `a` is the element picked first (it cuts), `b` the second
+            "join_geometry" | "unjoin_geometry" | "switch_join_order" => {
+                let id = |k: &str| p.get(k).and_then(|v| v.as_u64()).ok_or_else(|| format!("{k} is required"));
+                let (a, b) = (id("a")?, id("b")?);
+                match method {
+                    "join_geometry" => Ok(json!({ "id": self.doc.join_geometry(a, b)? })),
+                    "unjoin_geometry" => self.doc.unjoin_geometry(a, b).map(|_| json!({})),
+                    _ => self.doc.switch_join_order(a, b).map(|_| json!({})),
+                }
+            }
+            // Selection Box: the view's section box made round the elements given, and turned on
+            "section_box_selection" => {
+                let view = id_of(p, "view_id")?;
+                let ids: Vec<Id> = p.get("ids").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|v| v.as_u64()).collect()).unwrap_or_default();
+                let b = self.doc.section_box_around(&ids).ok_or("pick walls, floors, roofs, ceilings or components to box")?;
+                self.doc.patch_view(view, &json!({ "section_box": b }))?;
                 Ok(json!({}))
             }
             "flip_walls" => {
@@ -2649,6 +2736,9 @@ impl Session {
             o.extend(detail_json(d, vid, &settings));
             if let Some(revisions)=revisions::drawing(d,vid).as_object(){o.extend(revisions.clone());}
             if let Some(tags) = self.tag_drawing(vid).as_object() { o.extend(tags.clone()); } o.insert("symbols".into(), symbols_json(d, vid)); o.insert("images".into(), images_json(d, vid));
+            if let Some(t) = callouts::drawing(d, vid).as_object() { o.extend(t.clone()); }
+            // a callout view is cropped by its callout: its crop grips belong to the callout in the parent view
+            o.insert("callout_of".into(), json!(d.callout_of_view(vid).map(|(id, c)| json!({ "id": id, "parent": c.parent }))));
         }
         // permanent dimensions, measured in the view's own frame
         let hidden_here = d.view(vid).map(|x| x.hidden_elements.clone()).unwrap_or_default();
@@ -2729,6 +2819,7 @@ impl Session {
             "views": d.views().iter().map(|(id, v)| json!({
                 "id": id, "name": v.name, "view_kind": v.view_kind, "level_id": v.level, "area_scheme": v.area_scheme, "template_id": v.template, "type_id": d.view_type_of(v),
                 "marker_id": v.elevation.as_ref().map(|e| e.marker), "slot": v.elevation.as_ref().map(|e| e.slot), "section_id": v.section, "view_type_id": v.view_type, "orbit": v.orbit,
+                "parent": d.primary_of(*id),
             })).collect::<Vec<_>>(),
             "arrays": d.group_arrays().iter().map(|(id, a)| json!({ "id": id, "members": a.members, "count": a.members.len(), "move_to": if a.to_last { "last" } else { "second" }, "kind": if matches!(a.step, openarch_model::array::ArrayKind::Radial { .. }) { "radial" } else { "linear" } })).collect::<Vec<_>>(),
             "group_types": d.group_types().iter().map(|(id, t)| json!({ "id": id, "name": t.name, "kind": t.kind, "attached_to": t.attached_to, "view_kind": t.view_kind, "count": d.group_instances().iter().filter(|(_, g)| g.group_type == *id).count() })).collect::<Vec<_>>(),
@@ -2756,12 +2847,20 @@ impl Session {
             "annotation_categories": ANNOTATION_CATEGORIES,
             "levels": d.levels().iter().map(|(id, l)| json!({ "id": id, "name": l.name, "elevation_mm": l.elevation_mm, "elevation": d.level_display_elevation(l), "building_story": l.building_story })).collect::<Vec<_>>(),
             "site_ids": { "base": SITE_BASE_ID, "survey": SITE_SURVEY_ID },
+            "extruded_roofs": d.roofs().into_iter().filter(|(_, r)| matches!(r.shape, openarch_model::roof::RoofShape::Extrusion(_))).map(|(id, _)| id).collect::<Vec<_>>(),
             "profiled_walls": d.iter().filter(|(_, e)| matches!(e, Element::Wall(w) if w.profile.is_some())).map(|(id, _)| id).collect::<Vec<_>>(),
             "attached_walls": d.iter().filter(|(_, e)| matches!(e, Element::Wall(w) if !w.top_attach.is_empty())).map(|(id, _)| id).collect::<Vec<_>>(),
             "wall_types": d.wall_types().iter().map(|(id, t)| json!({
                 "id": id, "name": t.name, "thickness_mm": t.thickness_mm(),
                 // reach left/right of each location line, for the plan preview
                 "extents": LOCATION_LINES.iter().map(|ll| (ll.0.to_string(), t.extents(ll.1))).collect::<std::collections::BTreeMap<_, _>>(),
+            })).chain(d.stacked_wall_types().iter().map(|(id, t)| {
+                // a stacked type previews as its Variable member
+                let v = t.members.iter().find(|m| m.variable).and_then(|m| d.wall_type(m.wall_type));
+                json!({
+                    "id": id, "name": t.name, "stacked": true, "family": "Stacked Wall", "thickness_mm": t.thickness_mm(d),
+                    "extents": LOCATION_LINES.iter().map(|ll| (ll.0.to_string(), v.map_or((50.0, 50.0), |v| v.extents(ll.1)))).collect::<std::collections::BTreeMap<_, _>>(),
+                })
             })).collect::<Vec<_>>(),
             "location_lines": LOCATION_LINES.iter().map(|ll| json!({ "value": ll.0, "label": ll.2 })).collect::<Vec<_>>(),
             "families": d.families().iter().map(|(id, f)| json!({
@@ -2779,6 +2878,7 @@ impl Session {
             }).collect::<Vec<_>>(),
             "floor_types": d.floor_types().iter().map(|(id, t)| json!({ "id": id, "name": t.name, "thickness_mm": t.thickness_mm() })).collect::<Vec<_>>(),
             "area_schemes": d.area_schemes().iter().map(|(id, s)| json!({ "id": id, "name": s.name, "description": s.description, "rules": s.rules, "built_in": s.built_in, "has_areas": d.areas().iter().any(|(_, a)| d.scheme_of_area(a) == Some(*id)) })).collect::<Vec<_>>(),
+            "soffit_types": d.soffit_types().iter().map(|(id, t)| json!({ "id": id, "name": t.name, "thickness_mm": t.thickness_mm() })).collect::<Vec<_>>(),
             "ceiling_types": d.ceiling_types().iter().map(|(id, t)| json!({ "id": id, "name": t.name, "thickness_mm": t.thickness_mm(), "grid": t.grid })).collect::<Vec<_>>(),
             "structural_types": structural::types(d),
             "toposolid_types": d.toposolid_types().iter().map(|(id, t)| json!({ "id": id, "name": t.name, "thickness_mm": t.thickness_mm() })).collect::<Vec<_>>(),
@@ -2925,6 +3025,10 @@ impl Session {
         if d.view(vid).is_some_and(|v| matches!(v.view_kind, openarch_model::view::ViewKind::Drafting | openarch_model::view::ViewKind::Legend)) {
             return Ok(self.drafting_json(vid));
         }
+        // a dependent view draws its primary through its own crop
+        let own_id = vid;
+        let own = d.view(vid).filter(|v| v.view_kind.is_plan()).ok_or("not a plan view")?;
+        let vid = d.annotation_view(vid);
         let view = d.view(vid).filter(|v| v.view_kind.is_plan()).ok_or("not a plan view")?;
         // openings follow the view's phase while it is drawn
         let _drawing = d.drawing(vid);
@@ -2954,6 +3058,7 @@ impl Session {
         let mut curtains = vec![];
         let mut floors = vec![];
         let mut roofs = vec![];
+        let mut roof_sweeps = vec![];
         let mut inserts = vec![];
         for (id, e) in d.iter() {
             if view.hidden_elements.contains(&id) || model_hidden {
@@ -3064,8 +3169,15 @@ impl Session {
                         v
                     };
                     let extents = d.wall_extents(w);
+                    // the wall's sweeps where the cut plane passes through them
+                    let sweeps: Vec<Vec<Value>> = if display == "cut" {
+                        d.wall_sweep_pieces(id, outlines.get(&id)).iter().flat_map(|pc| openarch_model::wallsweep::sweep_plan_cut(pc, range.cut)).map(|q| q.iter().map(pt).collect()).collect()
+                    } else {
+                        vec![]
+                    };
                     walls.push(json!({
                         "layered": is_layered,
+                        "sweeps": sweeps,
                         "id": id,
                         "corners": poly.iter().map(pt).collect::<Vec<_>>(),
                         "curve": w.curve,
@@ -3080,6 +3192,7 @@ impl Session {
                         "type": t.map(|t| t.name.clone()),
                         "display": display, "style": style,
                         "pinned": w.pinned,
+                        "stack": w.stack.map(|s| s.parent),
                         "faces": faces,
                         "dont_clean": w.start_join.cleanup == JoinCleanup::DontClean || w.end_join.cleanup == JoinCleanup::DontClean,
                     }));
@@ -3156,6 +3269,28 @@ impl Session {
                     let Some(style) = style_for(d, &settings, "Floors", None, d.graphics_of(view, &id).as_ref(), display, &hint) else { continue };
                     floors.push(json!({ "id": id, "shape_points": f.points.iter().map(|q| [q.x, q.y, q.z]).collect::<Vec<_>>(), "lines": f.split_lines, "sloped": f.slope.is_some(), "curves": f.loops().concat(), "points": f.outline().iter().map(pt).collect::<Vec<_>>(), "rings": f.polygons(1.0).iter().map(|r| r.iter().map(pt).collect::<Vec<_>>()).collect::<Vec<_>>(), "display": display, "style": style, "pinned": f.pinned }));
                 }
+                // fascias and gutters: each piece's outline in plan, as roofs are seen
+                Element::RoofSweep(_) => {
+                    let pieces = d.roof_sweep_pieces(id);
+                    let zs: Vec<f64> = pieces.iter().flat_map(|pc| pc.rings.iter().flat_map(|(a, b)| a.iter().chain(b.iter()).map(|q| q[2]))).collect();
+                    if zs.is_empty() {
+                        continue;
+                    }
+                    let (z0, z1) = zs.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), z| (a.min(*z), b.max(*z)));
+                    let display = match range.classify(z0, z1) {
+                        PlanDisplay::Hidden => continue,
+                        PlanDisplay::Cut => "cut",
+                        PlanDisplay::Projection => "projection",
+                        PlanDisplay::Beyond => "beyond",
+                    };
+                    let Some(style) = style_for(d, &settings, "Roofs", None, d.graphics_of(view, &id).as_ref(), display, &Default::default()) else { continue };
+                    let polys: Vec<Vec<[f64; 2]>> = pieces
+                        .iter()
+                        .map(|pc| openarch_model::site::convex_hull_2d(pc.rings.iter().flat_map(|(a, b)| a.iter().chain(b.iter()).map(|q| [q[0], q[1]])).collect()))
+                        .filter(|h| h.len() >= 3)
+                        .collect();
+                    roof_sweeps.push(json!({ "id": id, "display": display, "style": style, "polys": polys }));
+                }
                 Element::Roof(r) => {
                     let Some(g) = d.roof_geometry(r) else { continue };
                     let rt = d.roof_type(r.roof_type);
@@ -3180,6 +3315,7 @@ impl Session {
                         "marks": g.marks.iter().map(|m| json!({ "at": pt(&m.at), "up": m.up, "deg": m.deg })).collect::<Vec<_>>(),
                         "top": g.top_z, "base": g.base_z, "flat": !g.flat.is_empty() && g.faces.is_empty(),
                         "shape_points": r.points.iter().map(|q| [q.x, q.y, q.z]).collect::<Vec<_>>(), "lines": r.split_lines, "pitched": r.has_slope_edges(),
+                        "extrusion": matches!(r.shape, openarch_model::roof::RoofShape::Extrusion(_)),
                     }));
                 }
                 _ => {}
@@ -3304,11 +3440,13 @@ impl Session {
             "north_turn_deg": north_turn,
             "range": { "top": finite(range.top), "cut": range.cut, "bottom": finite(range.bottom), "depth": finite(range.depth) },
             "crop": {
-                "enabled": view.crop.enabled, "visible": view.crop.region_visible,
-                "region": view.crop.region.map(|(a, b)| json!([pt(&a), pt(&b)])),
-                "annotation": view.crop.annotation_crop, "annotation_offset": view.crop.annotation_offsets(),
+                "enabled": own.crop.enabled, "visible": own.crop.region_visible,
+                "region": d.view_crop_region(own_id).map(|(a, b)| json!([pt(&a), pt(&b)])),
+                "scope_box": own.scope_box.filter(|b| d.scope_box(*b).is_some()),
+                "annotation": own.crop.annotation_crop, "annotation_offset": own.crop.annotation_offsets(),
             },
-            "walls": walls, "curtains": curtains, "floors": floors, "roofs": roofs, "inserts": inserts,
+            "primary": d.primary_of(own_id),
+            "walls": walls, "curtains": curtains, "floors": floors, "roofs": roofs, "roof_sweeps": roof_sweeps, "inserts": inserts,
             // where a demolished door or window has been filled in, drawn as new work in its wall
             "markers": markers, "marker_family": d.marker_family(None).map(|(fid, f)| symbol_json(d, fid, f)), "site_points": site_points, "sections": sections, "section_family": d.section_marker_family(section_tag.and_then(|t| t.head)).map(|(fid, f)| symbol_json(d, fid, f)),
             "section_tail_family": section_tag.and_then(|t| t.tail).and_then(|id| d.section_marker_family(Some(id))).map(|(fid, f)| symbol_json(d, fid, f)), "grids": grids, "dimensions": dimensions, "spots": spots,
@@ -3318,10 +3456,15 @@ impl Session {
         if let Some(o) = out.as_object_mut() {
             if let Some(rooms)=rooms::drawing(d,vid).as_object(){o.extend(rooms.clone());}
             if let Some(c) = ceilings::drawing(d, vid).as_object() { o.extend(c.clone()); }
+            if let Some(c) = soffits::drawing(d, vid).as_object() { o.extend(c.clone()); }
+            if let Some(c) = shafts::drawing(d, vid).as_object() { o.extend(c.clone()); }
+            if let Some(c) = scopeboxes::drawing(d, vid).as_object() { o.extend(c.clone()); }
+            if let Some(c) = matchlines::drawing(d, vid).as_object() { o.extend(c.clone()); }
             if let Some(t) = topo::drawing(d, vid).as_object() { o.extend(t.clone()); }
             if let Some(t) = propline::drawing(d, vid).as_object() { o.extend(t.clone()); }
             if let Some(t) = cad::drawing(d, vid).as_object() { o.extend(t.clone()); }
             if let Some(t) = traffic::drawing(d, vid).as_object() { o.extend(t.clone()); }
+            if let Some(t) = callouts::drawing(d, vid).as_object() { o.extend(t.clone()); }
             if let Some(t) = structural::drawing(d, vid).as_object() { o.extend(t.clone()); }
             if let Some(c) = stairs::drawing(d, vid).as_object() { o.extend(c.clone()); }
             if let Some(c) = railings::drawing(d, vid).as_object() { o.extend(c.clone()); }
@@ -3354,9 +3497,9 @@ impl Session {
             "range": { "top": 0.0, "cut": 0.0, "bottom": 0.0, "depth": 0.0 },
             "crop": { "enabled": false, "visible": false, "region": null, "annotation": false, "annotation_offset": [10.0, 10.0, 10.0, 10.0] },
             "display": { "isolated": false, "reveal": false, "revealed": [], "temporary": false },
-            "walls": [], "curtains": [], "floors": [], "roofs": [], "inserts": [], "markers": [], "marker_family": null, "site_points": null,
+            "walls": [], "curtains": [], "floors": [], "roofs": [], "roof_sweeps": [], "inserts": [], "markers": [], "marker_family": null, "site_points": null,
             "sections": [], "section_family": null, "section_tail_family": null, "grids": [], "dimensions": [], "spots": [], "wall_groups": [],
-            "cad_imports": [], "ceilings": [], "color_fills": [], "color_legends": [], "color_location": "background", "contour_labels": [],
+            "cad_imports": [], "ceilings": [], "soffits": [], "shafts": [], "scope_boxes": [], "matchlines": [], "view_references": [], "color_fills": [], "color_legends": [], "color_location": "background", "contour_labels": [],
             "property_lines": [], "railings": [], "ramps": [], "room_separators": [], "room_tags": [], "rooms": [], "stairs": [],
             "structure": [], "toposolids": [], "traffic": [], "element_tags": [], "revision_clouds": [], "revision_tags": [],
             "line_patterns": graphics::line_pattern_defs(d), "fill_patterns": graphics::fill_pattern_defs(d),
@@ -3469,7 +3612,8 @@ impl Session {
                 Element::Floor(f) if shown("Floors") => Some(("Floor", mesh::floor_layer_meshes(d, f))),
                 Element::Roof(r) if shown("Roofs") => Some(("Roof", mesh::roof_layer_meshes(d, r))),
                 Element::Ceiling(c) if shown("Ceilings") => Some(("Ceiling", mesh::ceiling_layer_meshes(d, c))),
-                Element::Floor(_) | Element::Roof(_) | Element::Ceiling(_) => continue,
+                Element::Soffit(s) if shown("Roofs") => Some(("Roof", mesh::soffit_layer_meshes(d, s))),
+                Element::Floor(_) | Element::Roof(_) | Element::Ceiling(_) | Element::Soffit(_) => continue,
                 _ => None,
             };
             if let Some((kind, parts)) = slab {
@@ -3480,6 +3624,35 @@ impl Session {
                     }
                 }
                 continue;
+            }
+            // fascias and gutters, in their type's material
+            if let Element::RoofSweep(_) = e {
+                if shown("Roofs") {
+                    for pc in d.roof_sweep_pieces(id) {
+                        let verts = openarch_model::wallsweep::sweep_mesh(&pc);
+                        match pc.material.as_deref().and_then(|n| d.material(n)) {
+                            Some(m) => meshes.push(json!({ "id": id, "kind": "Roof", "material": m.name, "color": m.graphics.shading_color, "verts": verts })),
+                            None => meshes.push(json!({ "id": id, "kind": "Roof", "verts": verts })),
+                        }
+                    }
+                }
+                continue;
+            }
+            // wall sweeps and their materials, as solids along the wall's faces
+            if let Element::Wall(_) = e {
+                if shown("Walls") {
+                    // a reveal is a groove cut out of the layers, not a solid
+                    for pc in d.wall_sweep_pieces(id, outlines.get(&id)).into_iter().filter(|pc| pc.kind == openarch_model::wallsweep::SweepKind::Sweep) {
+                        let verts = openarch_model::wallsweep::sweep_mesh(&pc);
+                        if verts.is_empty() {
+                            continue;
+                        }
+                        match pc.material.as_deref().and_then(|n| d.material(n)) {
+                            Some(m) => meshes.push(json!({ "id": id, "kind": "Wall", "material": m.name, "color": m.graphics.shading_color, "verts": verts })),
+                            None => meshes.push(json!({ "id": id, "kind": "Wall", "verts": verts })),
+                        }
+                    }
+                }
             }
             if let (Element::Wall(w), Some(wl)) = (e, layered.get(&id)) {
                 // layered walls draw one mesh per layer in the material's shading colour
@@ -3555,6 +3728,22 @@ impl Session {
                 }
             }
         }
+        // the section box: everything cut back to it, the cut faces closed over
+        let section_box = view.and_then(|v| d.view(v)).map(|v| v.section_box.clone()).filter(|b| b.enabled && b.has_extent());
+        if let Some(b) = &section_box {
+            meshes = meshes
+                .into_iter()
+                .filter_map(|mut m| {
+                    let verts: Vec<f32> = serde_json::from_value(m["verts"].take()).ok()?;
+                    let cut = openarch_model::sectionbox::clip_mesh(&verts, b);
+                    if cut.is_empty() {
+                        return None;
+                    }
+                    m["verts"] = json!(cut);
+                    Some(m)
+                })
+                .collect();
+        }
         // surface patterns, which Hidden Line, Shaded and Consistent Colours draw on the faces: from the element's
         // material, its category's Object Style and the view's overrides, as elevations resolve them. Model patterns
         // in model mm on the face; drafting patterns in paper mm, which the view lays square to the screen
@@ -3598,7 +3787,11 @@ impl Session {
                 }
             }
         }
-        json!({ "revision": d.revision(), "meshes": meshes, "appearances": appearances, "patterns": patterns, "cad_imports": cad::scene(d, view, shown("Imported Drawings")),
+        json!({ "revision": d.revision(), "meshes": meshes, "appearances": appearances,
+            // the box's corners (mm), for the view to draw it and its grips
+            "section_box": section_box.as_ref().map(|b| json!({ "corners": b.corners(), "min": b.min, "max": b.max, "rotation_deg": b.rotation_deg })),
+            // a camera view's far clip, metres from the eye
+            "far_clip": view.and_then(|v| d.view(v)).and_then(|v| v.camera.as_ref()).filter(|c| c.far_clip_active).map(|c| c.far_clip_mm / 1000.0), "patterns": patterns, "cad_imports": cad::scene(d, view, shown("Imported Drawings")),
             "model_lines": if shown("Lines") { d.model_lines_3d(|i| hidden.contains(&i)).into_iter().map(|(id, c, pts)| json!({ "id": id, "color": c, "pts": pts })).collect::<Vec<_>>() } else { vec![] }, "visual_style": settings.as_ref().map(|s| s.visual_style),
             // the Graphic Display Options the 3D view draws (shadows and the sun come with `sun`)
             "graphics": settings.as_ref().map(|s| json!({ "showEdges": s.graphic_display.show_edges, "silhouettes": s.graphic_display.silhouettes, "transparency": s.graphic_display.transparency, "background": s.graphic_display.background,
@@ -3654,6 +3847,11 @@ impl Session {
             Element::RoomTag(t) => Ok(self.room_tag_props(id,t)),
             Element::ElementTag(t) => Ok(self.tag_props(id, t)),
             Element::Ceiling(c) => Ok(self.ceiling_props(id, c)),
+            Element::Soffit(s) => Ok(self.soffit_props(id, s)),
+            Element::Shaft(s) => Ok(self.shaft_props(id, s)),
+            Element::ScopeBox(b) => Ok(self.scope_box_props(id, b)),
+            Element::Matchline(m) => Ok(self.matchline_props(id, m)),
+            Element::ViewReference(r) => Ok(self.view_reference_props(id, r)),
             Element::Toposolid(t) => Ok(self.toposolid_props(id, t)),
             Element::ContourLabel(l) => Ok(self.contour_label_props(id, l)),
             Element::PropertyLine(pl) => Ok(self.property_line_props(id, pl)),
@@ -3676,7 +3874,12 @@ impl Session {
             Element::ColorFillLegend(l) => Ok(self.color_legend_props(id, l)),
             Element::AreaBoundary(b) => Ok(self.area_boundary_props(id, b)),
             Element::RoomSeparation(_) => Ok(json!({"id":id,"kind":"RoomSeparation","title":"Room Separation","type_label":"Room Separation","groups":[],"target":{"method":"patch_room_separation","id":id}})),
-            Element::Wall(w) => Ok(props::wall_props(d, id, w)),
+            // a member of a stacked wall shows the stacked wall
+            Element::Wall(w) => match w.stack.and_then(|s| d.stacked_wall(s.parent).map(|x| (s.parent, x))) {
+                Some((p, s)) => Ok(stackwalls::props(d, p, s, id)),
+                None => Ok(props::wall_props(d, id, w)),
+            },
+            Element::StackedWall(s) => Ok(stackwalls::props(d, id, s, id)),
             Element::Floor(f) => Ok(props::floor_props(d, id, f)),
             Element::Roof(r) => Ok(props::roof_props(d, id, r)),
             Element::View(v) => Ok(props::view_props(d, id, v)),
@@ -3684,6 +3887,8 @@ impl Session {
             Element::Level(l) => Ok(props::level_props(d, id, l)),
             Element::ElevationMarker(m) => Ok(props::marker_props(d, id, m)),
             Element::Section(s) => Ok(props::section_props(d, id, s)),
+            Element::Callout(c) => Ok(callouts::props(d, id, c)),
+            Element::RoofSweep(x) => Ok(roofsweeps::props(d, id, x)),
             Element::Grid(g) => Ok(props::grid_props(d, id, g)),
             Element::Dimension(x) => Ok(props::dimension_props(d, id, x)),
             Element::Spot(x) => Ok(props::spot_props(d, id, x)),
@@ -3745,8 +3950,10 @@ impl Session {
                 v["family_id"] = json!(t.family);
                 v
             }
-            Element::WallType(_) | Element::FloorType(_) | Element::RoofType(_) | Element::CeilingType(_) | Element::ToposolidType(_) => props::sys_type_props(d, id)?,
+            Element::WallType(_) | Element::FloorType(_) | Element::RoofType(_) | Element::CeilingType(_) | Element::ToposolidType(_) | Element::SoffitType(_) => props::sys_type_props(d, id)?,
             Element::WallFoundationType(t) => foundations::foundation_type_props(d, id, t),
+            Element::RoofSweepType(t) => roofsweeps::type_props(d, id, t),
+            Element::StackedWallType(t) => stackwalls::type_props(d, id, t),
             Element::IsolatedFootingType(t) => foundations::isolated_type_props(d, id, t),
             Element::SlabEdgeType(t) => foundations::slab_edge_type_props(d, id, t),
             Element::StructuralType(t) => {
@@ -3861,6 +4068,7 @@ impl Session {
                 function: WallFunction::default(),
                 info: TypeInfo::default(),
                 sample_height_mm: 6000.0,
+                sweeps: vec![],
             };
             let (len, opening) = (1800.0, (600.0, 1200.0));
             let pt = |q: &Point| [q.x, q.y];

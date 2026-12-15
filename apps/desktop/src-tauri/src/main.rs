@@ -244,6 +244,18 @@ fn open_log_folder(log: tauri::State<Log>) -> Result<String, String> {
     Ok(log.dir.display().to_string())
 }
 
+/// Opens a page of the project's GitHub site in the system browser (Help > About, Report a Problem, User Guide).
+/// Only those addresses: the page cannot use this to start anything else.
+#[tauri::command]
+fn open_link(url: String) -> Result<(), String> {
+    const SITE: &str = "https://github.com/kristiangl/OpenArchBIM";
+    let ok = url.strip_prefix(SITE).is_some_and(|rest| rest.is_empty() || rest.starts_with('/') || rest.starts_with('?'));
+    if !ok || url.chars().any(|c| c.is_whitespace() || c == '"') {
+        return Err("That link is not on the project's pages.".into());
+    }
+    open_dir(Path::new(&url)).map_err(|e| format!("cannot open the browser: {e}"))
+}
+
 // ---- updates -----------------------------------------------------------------------------------
 // Help > Check for Updates and the check at start-up. The program asks the project's latest release on GitHub
 // (the address in tauri.conf.json, plugins.updater.endpoints) for latest.json, which names the newest version and,
@@ -378,7 +390,7 @@ fn main() {
                 let _ = window.emit("close-requested", ());
             }
         })
-        .invoke_handler(tauri::generate_handler![rpc_send, rpc_wait, close_ack, quit, ui_log, ui_alive, open_log_folder, app_version, update_check, update_install])
+        .invoke_handler(tauri::generate_handler![rpc_send, rpc_wait, close_ack, quit, ui_log, ui_alive, open_log_folder, open_link, app_version, update_check, update_install])
         .run(tauri::generate_context!())
         .expect("error while running OpenArch BIM");
 }

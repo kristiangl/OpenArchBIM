@@ -7,7 +7,7 @@ const Plan = (() => {
   let ctx = canvas.getContext("2d");
   // renderTo: drawing a view onto a sheet or a page, at another size, with nothing selected and no tool showing
   let printing = false, printSize = null;
-  const cb = { crop() {}, editGroup() {}, groupPick() {}, placeGroup() {}, addSection() {}, openView() {}, editFloor() {}, editRoof() {}, tempEdit() {}, tempLines() {}, tempPin() {}, tempPromote() {}, dimCall() {}, dimRefresh() {}, dimText() {}, dimSettings: () => ({}), placeDims() {}, edit() {}, array() {}, offset() {}, trim() {}, align() {}, options() {}, addWall() {}, addWalls() {}, moveWallEnd() {}, moveWallEnds() {}, reshapeWall() {}, reshapePreview() {}, placeInstance() {}, placeComponent() {}, joinEnd() {}, placeMarker() {}, markerSlot() {}, addGrid() {}, gridFromLine() {}, patchGrid() {}, moveGridEnd() {}, toggleGridLock() {}, markerSlots: () => [true, false, false, false], select() {}, cursor() {}, tool() {}, prompt() {} };
+  const cb = { crop() {}, editGroup() {}, groupPick() {}, placeGroup() {}, addSection() {}, addCallout() {}, openView() {}, editFloor() {}, editRoof() {}, tempEdit() {}, tempLines() {}, tempPin() {}, tempPromote() {}, dimCall() {}, dimRefresh() {}, dimText() {}, dimSettings: () => ({}), placeDims() {}, edit() {}, array() {}, offset() {}, trim() {}, align() {}, options() {}, addWall() {}, addWalls() {}, moveWallEnd() {}, moveWallEnds() {}, reshapeWall() {}, reshapePreview() {}, placeInstance() {}, placeComponent() {}, joinEnd() {}, placeMarker() {}, markerSlot() {}, addGrid() {}, gridFromLine() {}, patchGrid() {}, moveGridEnd() {}, toggleGridLock() {}, markerSlots: () => [true, false, false, false], select() {}, cursor() {}, tool() {}, prompt() {} };
 
   let cam = { x: 3000, y: 2000, s: 0.1 }; // centre in mm, pixels per mm
   let data = { walls: [], floors: [], roofs: [], inserts: [], view: {}, crop: {} };
@@ -289,6 +289,7 @@ const Plan = (() => {
     for (const w of data.walls) out.push({ id: w.id, kind: "wall", ring: w.corners, pinned: w.pinned, category: "Walls", display: w.display });
     for (const f of data.floors) if (f.id !== Sketch.editingId) out.push({ id: f.id, kind: "floor", ring: f.points, rings: f.rings, pinned: f.pinned, category: "Floors", display: f.display });
     for (const r of data.roofs || []) if (r.id !== Sketch.editingId) out.push({ id: r.id, kind: "roof", ring: r.points, rings: r.rings, pinned: r.pinned, category: "Roofs", display: r.display });
+    for (const f of data.roof_sweeps || []) if (f.polys.length) out.push({ id: f.id, kind: "roofsweep", ring: f.polys[0], rings: f.polys, pinned: false, category: "Roofs", display: f.display });
     // elevation markers and the project base and survey points are annotation sized: a square round the symbol
     const sq = (x, y, r) => [[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r]];
     const rw = symR() * 1.7 / cam.s;
@@ -297,9 +298,10 @@ const Plan = (() => {
     for (const m of data.markers || []) out.push({ id: m.id, kind: "marker", ring: sq(m.x, m.y, rw), pinned: m.pinned, category: "Elevations", display: "normal" });
     for (const d of data.dimensions || []) { const h = Dims.hitRings(d); out.push({ id: d.id, kind: "dimension", ring: h.ring, rings: h.rings, pinned: d.pinned, category: "Dimensions", display: "normal" }); }
     for (const x of data.sections || []) { const h = Sections.hitRings(x); out.push({ id: x.id, kind: "section", ring: h.ring, rings: h.rings, pinned: x.pinned, category: "Sections", display: "normal" }); }
+    out.push(...Callouts.elements(calloutHost()));
     for (const x of data.spots || []) { const h = Spots.hitRings(x); out.push({ id: x.id, kind: "spot", ring: h.ring, rings: h.rings, pinned: x.pinned, category: x.category, display: "normal" }); }
     // detail lines, regions and text notes (details.js); what a sketch holds is picked there instead
-    out.push(...Det.elements(), ...Spatial.elements(data, cam.s), ...Revisions.elements(data,cam.s), ...Tags.elements(data), ...Symbols.elements(data), ...Images.elements(data), ...RefPlanes.elements(data, cam.s), ...Foundations.elements(data), ...ModelText.elements(data), ...Ceilings.elements(data), ...Structure.elements(data), ...Topo.elements(data), ...Topo.labelElements(data), ...PropLines.elements(data), ...Cad.elements(data), ...Traffic.elements(data), ...Stairs.elements(data), ...Railings.elements(data), ...Ramps.elements(data), ...Areas.elements(data, cam.s), ...ColorFill.elements(data),
+    out.push(...Det.elements(), ...Spatial.elements(data, cam.s), ...Revisions.elements(data,cam.s), ...Tags.elements(data), ...Symbols.elements(data), ...Images.elements(data), ...RefPlanes.elements(data, cam.s), ...Foundations.elements(data), ...ModelText.elements(data), ...Ceilings.elements(data), ...Soffits.elements(data), ...Shafts.elements(data), ...ScopeBoxes.elements(data), ...Matchlines.elements(data), ...Structure.elements(data), ...Topo.elements(data), ...Topo.labelElements(data), ...PropLines.elements(data), ...Cad.elements(data), ...Traffic.elements(data), ...Stairs.elements(data), ...Railings.elements(data), ...Ramps.elements(data), ...Areas.elements(data, cam.s), ...ColorFill.elements(data),
       ...(data.legend_components || []).map((c) => ({ id: c.id, kind: "legendcomp", ring: c.ring, pinned: c.pinned, display: "normal" })));
     const sp = data.site_points;
     if (sp) {
@@ -437,6 +439,8 @@ const Plan = (() => {
   // what a click here can pick, best first: each choice is a list of ids. Tab steps through them
   // (overlapping elements, then the run of connected walls).
   function candidates(sx, sy) { return groupify(rawCandidates(sx, sy)); }
+  // what Callouts (callouts.js) needs of this view
+  const calloutHost = () => ({ data, k: cam.s, printing, toScreen, toWorld: (x, y) => { const p = toWorld(x, y); return { x: p.x, y: p.y }; }, call: (m, p) => cb.dimCall(m, p), refresh: () => cb.dimRefresh() });
   function rawCandidates(sx, sy) {
     const p = toWorld(sx, sy);
     const tol = 4 / cam.s;
@@ -1513,6 +1517,15 @@ const Plan = (() => {
         ctx.setLineDash([]);
       }
     }
+    // wall sweeps the cut plane passes through, outlined over the wall's face
+    for (const wl of data.walls) {
+      if (!wl.sweeps || !wl.sweeps.length) continue;
+      const st = wl.style;
+      tag({ cat: "Walls", sub: "Wall Sweeps", kind: "cut" });
+      ctx.lineJoin = "miter"; ctx.setLineDash([]);
+      ctx.fillStyle = bg; ctx.strokeStyle = colour(st, st.line.color); ctx.lineWidth = Math.max(1, lw(st) * 0.6);
+      for (const q of wl.sweeps) { polyPath(q); ctx.fill(); ctx.stroke(); }
+    }
     // curtain walls: where the plane cuts them, each mullion filled and outlined and each panel its glass (at fine
     // detail its glazing unit), the transoms below thin; at coarse detail the line of the glass
     for (const c of [...(data.curtains || [])].sort((a, b) => order[a.display] - order[b.display])) {
@@ -1547,6 +1560,14 @@ const Plan = (() => {
       for (const q of r.rings) { polyPath(q); ctx.stroke(); }
       ctx.lineWidth = Math.max(1, lw(st) * 0.75);
       for (const [a, b] of r.ridges) { const s1 = toScreen({ x: a[0], y: a[1] }), s2 = toScreen({ x: b[0], y: b[1] }); ctx.beginPath(); ctx.moveTo(s1.x, s1.y); ctx.lineTo(s2.x, s2.y); ctx.stroke(); }
+      ctx.setLineDash([]);
+    }
+    // fascias and gutters: their outlines along the eaves, in the Roofs style
+    for (const f of [...(data.roof_sweeps || [])].sort((a, b) => order[a.display] - order[b.display])) {
+      const st = f.style;
+      tag({ cat: "Roofs", sub: null, kind: f.display });
+      ctx.strokeStyle = colour(st, st.line.color); ctx.lineWidth = Math.max(1, lw(st) * 0.75); ctx.setLineDash(dash(st));
+      for (const q of f.polys) { polyPath(q); ctx.stroke(); }
       ctx.setLineDash([]);
     }
     // walls drawn layer by layer: material fills, thin lines between materials, then the heavy outline
@@ -1721,6 +1742,8 @@ const Plan = (() => {
     // a reflected ceiling plan's ceilings, with their grids
     if (tag) tag({ cat: "Ceilings", sub: null, kind: "projection" });
     Ceilings.draw(ctx, data, toScreen, cam.s, sel);
+    Soffits.draw(ctx, data, toScreen, cam.s, sel);
+    Shafts.draw(ctx, data, toScreen, cam.s, sel);
     tag(null);
     if (tag) tag({ cat: "Stairs", sub: null, kind: "projection" });
     // with one of its runs or landings picked, the stair itself is drawn as usual and the part lit up
@@ -1761,6 +1784,8 @@ const Plan = (() => {
       Tags.draw(ctx, data, toScreen, cam.s, sel);
       Symbols.draw(ctx, data, toScreen, cam.s, sel);
       Images.draw(ctx, data, toScreen, cam.s, sel);
+      Callouts.draw(ctx, calloutHost(), sel);
+      if (tool === "callout" && draw && hover && !printing) Callouts.drawPreview(ctx, calloutHost(), draw.pts[0], hover);
       if (tool === "split" || tool === "splitgap") drawSplitHover();
       if (tool === "wall" && wallShape === "pick_lines" && pickHover && !printing) {
         const a = toScreen(pickHover.a), b = toScreen(pickHover.b);
@@ -1918,10 +1943,24 @@ const Plan = (() => {
       Dims.draw(data.dimensions, sel, selHover);
       Spots.draw(data.spots, sel, selHover);
       Sections.draw(data.sections, [...sel], selHover);
+      if (!printing) ScopeBoxes.draw(ctx, data, toScreen, sel);
+      Matchlines.draw(ctx, data, toScreen, cam.s, sel, printing);
     });
     if (tool === "dimension") Dims.drawTool();
     if (tool === "spot") Spots.drawTool();
     if (tool === "section" && draw && hover) Sections.drawPreview(draw.pts[0], hover);
+    if (tool === "matchline" && draw) Matchlines.drawPreview(ctx, draw.pts.map(toScreen), hover && toScreen(hover));
+    if (tool === "scopebox" && draw && hover) ScopeBoxes.drawPreview(ctx, toScreen(draw.pts[0]), toScreen(hover));
+    if (tool === "camera" && draw && hover) {
+      // the eye, the line of sight and a wedge for the field of view
+      const a = toScreen(draw.pts[0]), b = toScreen(hover);
+      const ang = Math.atan2(b.y - a.y, b.x - a.x), len = Math.hypot(b.x - a.x, b.y - a.y), half = 0.45;
+      ctx.save(); ctx.strokeStyle = "#1565c0"; ctx.lineWidth = 1; ctx.setLineDash([6, 4]);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+      ctx.moveTo(a.x, a.y); ctx.lineTo(a.x + Math.cos(ang - half) * len, a.y + Math.sin(ang - half) * len);
+      ctx.moveTo(a.x, a.y); ctx.lineTo(a.x + Math.cos(ang + half) * len, a.y + Math.sin(ang + half) * len); ctx.stroke();
+      ctx.setLineDash([]); ctx.beginPath(); ctx.arc(a.x, a.y, 5, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+    }
 
     // temporary dimensions: of the selected element, and of the door or window being placed
     if (tool === "select" && tdims.length && !band && !dragging) drawTempDims(tdims, true);
@@ -2008,6 +2047,12 @@ const Plan = (() => {
       return draw ? "Click the end of the grid. Type a length and press Enter. Shift keeps to 45 degrees. Esc cancels." : "Click the start of the grid.";
     }
     if (tool === "secsplit") return Sections.splitPrompt();
+    if (tool === "roofedge") return "Pick the roof edges the fascia or gutter runs along; picking one again takes it off. Esc finishes.";
+    if (tool === "callout") return draw ? "Click the opposite corner of the callout. It makes a view of what is inside the box. Esc cancels." : "Callout: click one corner of the box to call out.";
+    if (tool === "matchline") return draw ? "Click the next point of the matchline. Enter finishes; Esc cancels." : "Matchline: click where it starts.";
+    if (tool === "viewref") return "View Reference: click where it goes. Pick its Target View in Properties after.";
+    if (tool === "scopebox") return draw ? "Click the opposite corner of the scope box. Esc cancels." : "Scope Box: click one corner.";
+    if (tool === "camera") return draw ? "Click the point the camera looks at. Esc cancels." : "Camera: click where the eye stands.";
     if (tool === "section") return draw ? "Click the end of the section line. Shift keeps to 45 degrees. The view looks to the left of the direction you draw; flip it after. Esc cancels." : "Click the start of the section line.";
     if (tool === "elevation") return "Click to place the elevation marker. Space turns it 90 degrees. Tick the pointers you want views for in the options bar. Esc to stop.";
     if (tool === "legendcomp") return "Click where the component goes: a strip's left end, a symbol's centre. Esc finishes.";
@@ -2674,6 +2719,25 @@ const Plan = (() => {
     } else if (tool === "secsplit") {
       Sections.splitClick(sx, sy);
       return;
+    } else if (tool === "roofedge") {
+      // Roof > Fascia or Gutter: the eave nearest the click, within a few pixels
+      const w = toWorld(sx, sy);
+      cb.roofEdge?.([Math.round(w.x), Math.round(w.y)], 12 / cam.s);
+      return;
+    } else if (tool === "callout") {
+      if (!draw) draw = { pts: [p] };
+      else if (Math.abs(draw.pts[0].x - p.x) >= 50 && Math.abs(draw.pts[0].y - p.y) >= 50) { const a = draw.pts[0]; draw = null; const r3 = (v) => Math.round(v * 1000) / 1000; cb.addCallout([r3(a.x), r3(a.y)], [r3(p.x), r3(p.y)]); return; }
+    } else if (tool === "matchline") {
+      if (!draw) draw = { pts: [p] };
+      else if (dist(draw.pts[draw.pts.length - 1], p) > 10) draw.pts.push(p);
+    } else if (tool === "viewref") {
+      cb.addViewRef?.([Math.round(p.x), Math.round(p.y)]); return;
+    } else if (tool === "scopebox") {
+      if (!draw) draw = { pts: [p] };
+      else if (Math.abs(draw.pts[0].x - p.x) >= 100 && Math.abs(draw.pts[0].y - p.y) >= 100) { const a = draw.pts[0]; draw = null; cb.addScopeBox?.([Math.round(a.x), Math.round(a.y)], [Math.round(p.x), Math.round(p.y)]); return; }
+    } else if (tool === "camera") {
+      if (!draw) draw = { pts: [p] };
+      else if (dist(draw.pts[0], p) > 100) { const a = draw.pts[0]; draw = null; cb.addCamera?.([Math.round(a.x), Math.round(a.y)], [Math.round(p.x), Math.round(p.y)]); return; }
     } else if (tool === "section") {
       if (!draw) draw = { pts: [p] };
       else if (dist(draw.pts[0], p) > 100) { const a = draw.pts[0]; draw = null; cb.addSection([Math.round(a.x * 1000) / 1000, Math.round(a.y * 1000) / 1000], [Math.round(p.x * 1000) / 1000, Math.round(p.y * 1000) / 1000]); return; }
@@ -2714,6 +2778,7 @@ const Plan = (() => {
     if (tool === "select" && e.button === 0 && Tags.gripDown(e.offsetX, e.offsetY, { data: () => data, selection: () => sel, toScreen, toWorld: (x, y) => toWorld(x, y), render })) { down = null; return; }
     if (tool === "select" && e.button === 0 && Det.gripDown(e.offsetX, e.offsetY)) { down = null; return; }
     if (tool === "select" && e.button === 0 && Sections.down(e.offsetX, e.offsetY)) { down = null; return; }
+    if (tool === "select" && e.button === 0 && Callouts.down(calloutHost(), e.offsetX, e.offsetY, sel)) { down = null; return; }
     if (tool === "sketch" && e.button === 0 && Sketch.gripDown(e.offsetX, e.offsetY)) { down = null; return; }
     if (tool === "select" && e.button === 0 && cropSel) {
       const g = cropGrips.find((q) => Math.abs(e.offsetX - q.x) <= 7 && Math.abs(e.offsetY - q.y) <= 7);
@@ -2900,6 +2965,7 @@ const Plan = (() => {
     if (Tags.dragging) { Tags.gripMove(e.offsetX, e.offsetY); return; }
     if (Det.dragging) { Det.gripMove(e.offsetX, e.offsetY); return; }
     if (Sections.dragging) { Sections.dragMove(e.offsetX, e.offsetY); return; }
+    if (Callouts.dragging) { Callouts.move(calloutHost(), e.offsetX, e.offsetY); render(); return; }
     if (Sketch.gripDragging) { lastMouse = { x: e.offsetX, y: e.offsetY }; hover = snap(e.offsetX, e.offsetY); cb.cursor(hover); Sketch.gripMove(e.offsetX, e.offsetY, hover); return; }
     const moved = down && Math.hypot(e.offsetX - down.x, e.offsetY - down.y) > 5;
     if (moved && down.drag && !dragging) {
@@ -2955,6 +3021,7 @@ const Plan = (() => {
     if (Tags.dragging) { down = null; Tags.gripUp(e.offsetX, e.offsetY); return; }
     if (Det.dragging) { down = null; Det.gripUp(); return; }
     if (Sections.dragging) { down = null; Sections.up(e.offsetX, e.offsetY); return; }
+    if (Callouts.dragging) { down = null; Callouts.up(calloutHost()); return; }
     if (Sketch.gripDragging) { down = null; Sketch.gripUp(); return; }
     if (cdrag) { cdrag = false; down = null; Snap.clearOverride(); render(); return; }
     if (cropDrag) {
@@ -3063,6 +3130,7 @@ const Plan = (() => {
   canvas.addEventListener("dblclick", (ev) => { const e = unturn(ev);
     if (tool === "sketch") Sketch.dblclick();
     else if (tool === "select" && Dims.dblclick(e.offsetX, e.offsetY)) { /* the text dialog opened */ }
+    else if (tool === "select" && Callouts.dblclick(calloutHost(), e.offsetX, e.offsetY, sel)) { /* its view opened */ }
     else if (tool === "select" && Spots.dblclick(e.offsetX, e.offsetY)) { /* a bend came out of the leader */ }
     else if (tool === "grid" && gridShape === "multi" && draw) finishGridChain();
     else if (tool === "select") {
@@ -3226,7 +3294,7 @@ const Plan = (() => {
       data = { crop: {}, view: {}, inserts: [], ...d };
       for (const w of data.walls) w.pieces = w.pieces && w.pieces.length ? w.pieces : [w.corners];
       Snap.build(Snap.fromPlan(data, heldBySketch));
-      const ids = new Set([...data.walls, ...data.floors, ...(data.roofs || []), ...data.inserts, ...(data.markers || []), ...(data.sections || []), ...(data.grids || []), ...(data.dimensions || []), ...(data.spots || []), ...(data.detail_lines || []), ...(data.model_lines || []), ...(data.regions || []), ...(data.text_notes || []), ...(data.rooms || []), ...(data.room_tags || []), ...(data.room_separators || []), ...(data.revision_clouds || []), ...(data.revision_tags || []), ...(data.element_tags || []), ...(data.ceilings || []), ...(data.toposolids || []), ...(data.contour_labels || []), ...(data.property_lines || []), ...(data.cad_imports || []), ...(data.structure || []), ...(data.traffic || []), ...(data.areas || []), ...(data.area_tags || []), ...(data.area_boundaries || []), ...(data.symbols || []), ...(data.images || []), ...(data.ref_planes || []), ...(data.wall_foundations || []), ...(data.slab_edges || []), ...(data.model_texts || []), ...(data.legend_components || []), ...(data.site_points ? [data.site_points.base, data.site_points.survey].filter(Boolean) : []), ...modelGroups].map((e) => e.id)); sel = new Set([...sel].filter((i) => ids.has(i))); render(); },
+      const ids = new Set([...data.walls, ...data.floors, ...(data.roofs || []), ...(data.roof_sweeps || []), ...data.inserts, ...(data.markers || []), ...(data.sections || []), ...(data.grids || []), ...(data.dimensions || []), ...(data.spots || []), ...(data.detail_lines || []), ...(data.model_lines || []), ...(data.regions || []), ...(data.text_notes || []), ...(data.rooms || []), ...(data.room_tags || []), ...(data.room_separators || []), ...(data.revision_clouds || []), ...(data.revision_tags || []), ...(data.element_tags || []), ...(data.ceilings || []), ...(data.toposolids || []), ...(data.contour_labels || []), ...(data.property_lines || []), ...(data.cad_imports || []), ...(data.structure || []), ...(data.traffic || []), ...(data.areas || []), ...(data.area_tags || []), ...(data.area_boundaries || []), ...(data.symbols || []), ...(data.images || []), ...(data.ref_planes || []), ...(data.wall_foundations || []), ...(data.slab_edges || []), ...(data.model_texts || []), ...(data.legend_components || []), ...(data.soffits || []), ...(data.shafts || []), ...(data.scope_boxes || []), ...(data.matchlines || []), ...(data.view_references || []), ...(data.site_points ? [data.site_points.base, data.site_points.survey].filter(Boolean) : []), ...modelGroups].map((e) => e.id)); sel = new Set([...sel].filter((i) => ids.has(i))); render(); },
     setGroups(list, edit) {
       modelGroups = list || [];
       memberOf = new Map();
@@ -3304,6 +3372,9 @@ const Plan = (() => {
       return out;
     },
     isPinned: (id) => elements().some((e) => e.id === id && e.pinned),
+    kindOf: (id) => elements().find((e) => e.id === id)?.kind ?? null,
+    // the stacked wall a wall is a member of
+    stackOf: (id) => (data.walls || []).find((w) => w.id === id)?.stack ?? null,
     setExtents(left, right) { extents = { left, right }; render(); },
     setPlacement(width, label) { place = { width, label }; placeHover = null; render(); },
     // the component about to be placed: its plan in its own axes, from the core
@@ -3354,6 +3425,11 @@ const Plan = (() => {
       }
       if (e.key === "Escape" && wgrip) { wgrip = null; hover = null; render(); return true; }
       if (e.key === "Escape" && Det.cancelDrag()) return true;
+      if (tool === "matchline" && draw && e.key === "Enter") {
+        const pts = draw.pts.map((q) => [Math.round(q.x), Math.round(q.y)]); draw = null;
+        if (pts.length >= 2) cb.addMatchline?.(pts); else { cb.prompt(promptText()); render(); }
+        return true;
+      }
       if (e.key === "Escape" && draw && draw.typed) { draw.typed = ""; cb.prompt(promptText()); render(); return true; }
       if (e.key === "Escape") { if (draw) { draw = null; } else if (tool !== "select") { setTool("select"); return true; } else { sel = new Set(); cropSel = false; cb.select([]); } cb.prompt(promptText()); render(); return true; }
       if (e.key === "Tab" && tool === "select" && lastMouse) {
@@ -3412,6 +3488,13 @@ const Plan = (() => {
         const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
         const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
         cam = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, s: Math.min(size().w / ((x1 - x0) * 1.2 + 20 * ds), size().h / ((y1 - y0) * 1.2 + 20 * ds)) };
+        render();
+        return;
+      }
+      // a cropped plan (a callout's view, say) fits its crop region
+      if (data.crop && data.crop.enabled && data.crop.region) {
+        const [[x0, y0], [x1, y1]] = data.crop.region;
+        cam = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, s: Math.min(size().w / (Math.abs(x1 - x0) * 1.15 || 1), size().h / (Math.abs(y1 - y0) * 1.15 || 1)) };
         render();
         return;
       }

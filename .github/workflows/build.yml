@@ -88,7 +88,15 @@ jobs:
           VERSION="$version" SIGNED="$signed" node -e '
             const c = {};
             if (process.env.VERSION) c.version = process.env.VERSION;
-            if (process.env.SIGNED === "true") c.bundle = { createUpdaterArtifacts: true };
+            // The MSI installer only takes numbers: 0.1.0-alpha.2 installs as 0.1.0.2. Its last part must grow from
+            // one pre-release to the next for Windows to see it as an upgrade.
+            const v = process.env.VERSION || require("./src-tauri/tauri.conf.json").version;
+            const pre = /^(\d+\.\d+\.\d+)-[0-9A-Za-z.-]*?(\d+)$/.exec(v);
+            if (v.includes("-")) {
+              if (!pre) { console.error("A pre-release tag must end in a number (v0.1.0-alpha.1)."); process.exit(1); }
+              c.bundle = { ...(c.bundle || {}), windows: { wix: { version: `${pre[1]}.${pre[2]}` } } };
+            }
+            if (process.env.SIGNED === "true") c.bundle = { ...(c.bundle || {}), createUpdaterArtifacts: true };
             require("fs").writeFileSync("ci.conf.json", JSON.stringify(c));
             console.log("ci.conf.json", JSON.stringify(c));
           '

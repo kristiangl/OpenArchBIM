@@ -629,6 +629,12 @@ pub struct View {
     /// so it opens and prints on sheets the same way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub orbit: Option<[f64; 6]>,
+    /// A 3D view's section box, kept with its extents while it is off.
+    #[serde(default, skip_serializing_if = "crate::sectionbox::SectionBox::is_unset")]
+    pub section_box: crate::sectionbox::SectionBox,
+    /// A camera view's eye and target (camera.rs), kept in step with `orbit`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub camera: Option<crate::camera::Camera>,
     #[serde(default)]
     pub view_kind: ViewKind,
     /// Associated level of a plan view.
@@ -686,6 +692,9 @@ pub struct View {
     /// The work plane Set chose for drawing model lines in the view (workplane.rs); a plan's is its level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub work_plane: Option<crate::workplane::WorkPlane>,
+    /// The callout that made this view (callout.rs): it shows the part of its parent view inside the callout's box.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub callout: Option<Id>,
 }
 
 /// A view type: what the New Plan dialog's Type list offers. Each kind of plan has at least one, and a type can
@@ -742,6 +751,8 @@ impl View {
         View {
             name: name.into(),
             orbit: None,
+            section_box: Default::default(),
+            camera: None,
             view_kind: ViewKind::FloorPlan,
             level: Some(level),
             title_on_sheet: String::new(),
@@ -764,6 +775,7 @@ impl View {
             schedule: None,
             area_scheme: None,
             work_plane: None,
+            callout: None,
         }
     }
 
@@ -820,7 +832,7 @@ pub const MODEL_CATEGORIES: &[&str] = &[
     "Curtain Wall Mullions", "Data Devices", "Doors", "Electrical Equipment", "Electrical Fixtures", "Entourage", "Fire Alarm Devices",
     "Fire Protection", "Floors", "Food Service Equipment", "Furniture", "Furniture Systems", "Generic Models", "Hardscape",
     "Lighting Devices", "Lighting Fixtures", "Mass", "Mechanical Control Devices", "Mechanical Equipment", "Parking", "Planting",
-    "Plumbing Fixtures", "Project Base Point", "Railings", "Ramps", "Roofs", "Rooms", "Security Devices", "Signage", "Site",
+    "Plumbing Fixtures", "Project Base Point", "Railings", "Ramps", "Roofs", "Rooms", "Security Devices", "Shaft Openings", "Signage", "Site",
     "Specialty Equipment", "Stairs", "Structural Columns", "Structural Foundations", "Structural Framing", "Survey Point", "Topography",
     "Walls", "Windows",
 ];
@@ -830,7 +842,7 @@ pub const MODEL_CATEGORIES: &[&str] = &[
 pub const SITE_POINT_CATEGORIES: [&str; 2] = ["Project Base Point", "Survey Point"];
 
 pub const ANNOTATION_CATEGORIES: &[&str] = &[
-    "Dimensions", "Elevations", "Grids", "Levels", "Matchline", "Room Tags", "Room Separation", "Revision Tags", "Scope Boxes", "Sections", "Spot Coordinates", "Spot Elevations", "Spot Slopes", "Text Notes",
+    "Callouts", "Dimensions", "Elevations", "Grids", "Levels", "Matchline", "Room Tags", "Room Separation", "Revision Tags", "Scope Boxes", "Sections", "View References", "Spot Coordinates", "Spot Elevations", "Spot Slopes", "Text Notes",
     "Reference Planes", "Revision Clouds", "Detail Items", "Generic Annotations", "Keynote Tags", "Door Tags", "Window Tags", "Material Tags", "Wall Tags",
 ];
 

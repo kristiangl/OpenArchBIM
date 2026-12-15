@@ -286,7 +286,7 @@ fn yes_stroke() -> bool {
 }
 
 /// Convex hull of 2D points (monotone chain), counter-clockwise.
-pub(crate) fn convex_hull_2d(mut pts: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
+pub fn convex_hull_2d(mut pts: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
     pts.sort_by(|a, b| a[0].partial_cmp(&b[0]).unwrap_or(std::cmp::Ordering::Equal).then(a[1].partial_cmp(&b[1]).unwrap_or(std::cmp::Ordering::Equal)));
     pts.dedup_by(|a, b| (a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9);
     if pts.len() < 3 {
@@ -987,6 +987,12 @@ impl Document {
     /// Delete anything the Delete command can be given: levels, markers and elevation views as well
     /// as the elements `delete` knows. One undo step.
     pub fn delete_items(&mut self, ids: &[Id]) -> Result<(), String> {
+        // a member of a stacked wall goes with the whole stack
+        let mut whole = self.with_whole_stacks(ids);
+        // a primary view's dependents go with it
+        let deps: Vec<Id> = whole.iter().flat_map(|&v| self.dependents_of(v)).filter(|d| !whole.contains(d)).collect();
+        whole.extend(deps);
+        let ids = &whole[..];
         self.refuse_pinned(ids, "deleted")?;
         self.grouped("Delete", |d| {
             let mut rest = vec![];
@@ -997,6 +1003,35 @@ impl Document {
             for &id in ids {
                 match d.get(id).cloned() {
                     Some(Element::Level(_)) => d.delete_level(id)?,
+                    // views and grids on a scope box keep their place on their own crop and extents
+                    Some(Element::ScopeBox(_)) => {
+                        let views: Vec<(Id, crate::view::View)> = d.views().into_iter().filter(|(_, v)| v.scope_box == Some(id)).map(|(i, v)| (i, v.clone())).collect();
+                        let grids: Vec<(Id, crate::grid::Grid)> = d.iter().filter_map(|(i, e)| match e { Element::Grid(g) if g.scope_box == Some(id) => Some((i, g.clone())), _ => None }).collect();
+                        let crop = d.scope_box(id).map(|b| b.bounds());
+                        d.transact("Delete", |tx| {
+                            for (vid, mut v) in views {
+                                v.scope_box = None;
+                                if crop.is_some() { v.crop.region = crop; }
+                                tx.update(vid, Element::View(v))?;
+                            }
+                            for (gid, mut g) in grids {
+                                g.scope_box = None;
+                                tx.update(gid, Element::Grid(g))?;
+                            }
+                            tx.remove(id)
+                        })?
+                    }
+                    // a callout's view goes with its callout; the section or elevation it looks along stays
+                    Some(Element::Callout(_)) => {
+                        if d.callout(id).is_some() {
+                            d.delete_callout(id)?
+                        }
+                    }
+                    Some(Element::View(v)) if v.callout.is_some() => {
+                        if let Some(c) = v.callout.filter(|c| d.callout(*c).is_some()) {
+                            d.delete_callout(c)?
+                        }
+                    }
                     Some(Element::ElevationMarker(_)) => {
                         if d.elevation_marker(id).is_some() {
                             d.delete_marker(id)?
@@ -1016,6 +1051,10 @@ impl Document {
                             d.delete_section(sid)?;
                         }
                     }
+                    // the stack lets go of its members, which are then deleted as walls (with what they host)
+                    Some(Element::StackedWall(_)) => {
+                        d.release_stack(id)?;
+                    }
                     Some(Element::ProjectLocation(_)) => return Err("the project location cannot be deleted".into()),
                     Some(Element::GroupInstance(_)) => {}
                     // a member of a group deleted on its own is excluded from that instance
@@ -1027,6 +1066,12 @@ impl Document {
             if !rest.is_empty() {
                 d.delete(&rest)?;
             }
+            // callouts drawn in a view that has gone go too
+            d.prune_callouts()?;
+            // joins to an element that has gone go too
+            d.prune_geometry_joins()?;
+            // fascias and gutters lose the eaves of a roof that has gone
+            d.prune_roof_sweeps()?;
             // a group whose members have all gone (a detail group's view deleted) goes too
             d.prune_empty_groups()
         })
@@ -1101,7 +1146,12 @@ impl Document {
             None => 15000.0,
         });
         let (z0, z1) = self.model_z_extent();
-        Some(ElevFrame { origin: [m.position.x, m.position.y], look: [look.x, look.y], right: [right.x, right.y], left_mm: l, right_mm: r, depth_mm: depth, z_min: z0 - 1500.0, z_max: z1 + 1500.0 })
+        let (mut z0, mut z1) = (z0 - 1500.0, z1 + 1500.0);
+        // a callout of the elevation takes the part inside its box
+        if let Some((a, b)) = self.callout_box(view) {
+            (l, r, z0, z1) = (-a.x, b.x, a.y, b.y);
+        }
+        Some(ElevFrame { origin: [m.position.x, m.position.y], look: [look.x, look.y], right: [right.x, right.y], left_mm: l, right_mm: r, depth_mm: depth, z_min: z0, z_max: z1 })
     }
 
     /// The plan footprint of each wall that is not hidden, as pieces (one per joined polygon, one per run of a curved
@@ -1915,15 +1965,49 @@ impl Document {
                 items.push(it);
             }
         }
-        // ceilings seen edge on, as floors are (a basic ceiling, with no thickness, as a thin band)
-        for (id, c) in self.ceilings() {
+        // wall sweeps and their ends as seen
+        let sweep_outlines = self.wall_outlines();
+        for &id in sweep_outlines.keys() {
             if hidden(id) {
                 continue;
             }
-            let slab = self.ceiling_slab(c);
+            let pieces = self.wall_sweep_pieces(id, sweep_outlines.get(&id));
+            if pieces.is_empty() {
+                continue;
+            }
+            for mut it in self.sweep_view_items(id, &pieces, &u_of, &d_of, near, far, None) {
+                if let Some(slc) = &sl {
+                    it.polys = it.polys.iter().map(|p| slc.clip_width(p)).filter(|p| p.len() >= 3).collect();
+                    if it.polys.is_empty() && it.lines.is_empty() { continue; }
+                }
+                items.push(it);
+            }
+        }
+        // fascias and gutters as seen
+        for (id, _) in self.roof_sweeps() {
+            if hidden(id) {
+                continue;
+            }
+            let pieces = self.roof_sweep_pieces(id);
+            let sub = self.roof_sweep(id).and_then(|s| self.roof_sweep_type(s.sweep_type)).map_or("Fascias", |t| if t.kind == crate::roofsweep::RoofSweepKind::Gutter { "Gutters" } else { "Fascias" });
+            for mut it in self.sweep_view_items_as(id, &pieces, &u_of, &d_of, near, far, None, "Roofs", sub) {
+                if let Some(slc) = &sl {
+                    it.polys = it.polys.iter().map(|p| slc.clip_width(p)).filter(|p| p.len() >= 3).collect();
+                    if it.polys.is_empty() && it.lines.is_empty() { continue; }
+                }
+                items.push(it);
+            }
+        }
+        // ceilings and roof soffits seen edge on, as floors are (a basic ceiling, with no thickness, as a thin band)
+        let linings = self.ceilings().into_iter().map(|(id, c)| (id, self.ceiling_slab(c), self.ceiling_thickness(c), &c.loops, "Ceilings", None))
+            .chain(self.soffits().into_iter().map(|(id, s)| (id, self.soffit_slab(s), self.soffit_thickness(s), &s.loops, "Roofs", Some("Soffits"))));
+        for (id, slab, thick, c_loops, category, subcat) in linings {
+            if hidden(id) {
+                continue;
+            }
             let Some(surf) = self.floor_surface(&slab) else { continue };
-            let thick = self.ceiling_thickness(c).max(2.0);
-            let loops: Vec<Vec<Point>> = c.loops.iter().map(|l| crate::curve::loop_polygon(l, 20.0)).collect();
+            let thick = thick.max(2.0);
+            let loops: Vec<Vec<Point>> = c_loops.iter().map(|l| crate::curve::loop_polygon(l, 20.0)).collect();
             let depths = crate::curve::loop_depths(&loops);
             for (poly, depth) in loops.iter().zip(depths) {
                 if depth != 0 || poly.len() < 3 {
@@ -1952,7 +2036,7 @@ impl Document {
                     pts.push([*u, z]);
                     pts.push([*u, z - thick]);
                 }
-                items.push(ElevItem { id, category: "Ceilings", depth: dmin - 0.5, polys: vec![convex_hull_2d(pts)], lines: vec![], fill: [214, 212, 206], stroke: true, ..Default::default() });
+                items.push(ElevItem { id, category, sub: subcat.map(str::to_string), depth: dmin - 0.5, polys: vec![convex_hull_2d(pts)], lines: vec![], fill: [214, 212, 206], stroke: true, ..Default::default() });
             }
         }
         // kerbs, kerb ramps and wheel stops, structural members, and the doors and windows a section cuts: the faces
@@ -2174,7 +2258,9 @@ impl Document {
             }
             items.retain(|it| !it.polys.is_empty() || !it.lines.is_empty());
             let mut far = vec![];
-            items.extend(self.section_cut_items(s, &hidden, &mut far, detail));
+            let mut cut = self.section_cut_items(s, &hidden, &mut far, detail);
+            self.apply_geometry_joins(&mut cut);
+            items.extend(cut);
             items.extend(far);
         }
         if let Some(c) = cue {

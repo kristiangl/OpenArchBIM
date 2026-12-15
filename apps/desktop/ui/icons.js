@@ -145,6 +145,7 @@ const ICONS = {
   view3d: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/><path class="af" d="M4 7.5L12 12v9l-8-4.5z"/>',
   // a section line split into two runs joined by a square jog
   splitSegment: '<path d="M2 7h9v10h11"/><path class="a2" d="M11 7v10"/><circle class="f" cx="11" cy="7" r="1.5"/><circle class="f" cx="11" cy="17" r="1.5"/>',
+  callout: '<rect x="2.5" y="3" width="13" height="10" rx="2.5"/><path d="M15.5 13l2.4 2.4"/><circle cx="19.5" cy="18" r="3"/><path d="M16.5 18h6"/>',
   section: '<circle cx="7" cy="7" r="4"/><path class="af" d="M3 7a4 4 0 0 1 8 0z"/><path d="M7 11v10" stroke-dasharray="3 2"/><path class="a2" d="M7 21h6l-2-2"/>',
   elevation: '<circle cx="12" cy="13.5" r="5.5"/><path class="af" d="M12 2.5l5.5 7h-11z"/>',
   drafting: '<rect x="3" y="3" width="18" height="18" rx="1"/><path class="a2" d="M7 17L17 7"/><path d="M7 17h4M17 7v4"/>',
@@ -165,6 +166,7 @@ const ICONS = {
   options: '<path d="M4 12h5"/><path d="M9 12l4-5h6M9 12l4 5h6"/><circle class="af" cx="19" cy="7" r="1.6"/><circle cx="19" cy="17" r="1.6"/>',
   addSet: '<rect x="3" y="5" width="9" height="9" rx="1"/><path d="M14 9h4l3 3-3 3h-4"/><path class="af" d="M7.5 7.5v4M5.5 9.5h4"/>',
   pickEdit: '<path d="M5 4l6 15 2-6 6-2z"/><path class="af" d="M15 16l4 4"/>',
+  keyboard: '<rect x="2.5" y="6.5" width="19" height="11" rx="1.5"/><path class="af" d="M6 10h1M9.5 10h1M13 10h1M16.5 10h1M7 14h10"/>',
   warnings: '<path d="M12 3.5L21.5 20h-19z"/><path class="af" d="M12 9.5v5"/><circle cx="12" cy="17.2" r="0.6"/>',
   phases: '<circle cx="5" cy="12" r="2.5"/><circle class="af" cx="12" cy="12" r="2.5"/><circle cx="19" cy="12" r="2.5"/><path d="M7.5 12h2M14.5 12h2"/>',
   revisions: '<path d="M5 18a3 3 0 0 1 .5-5.9A4 4 0 0 1 13 9.5a3.5 3.5 0 0 1 6 3 2.8 2.8 0 0 1 0 5.5z"/><path class="af" d="M12 11l3 5H9z"/>',
@@ -205,6 +207,7 @@ const ICONS = {
   join: '<rect x="3" y="8" width="11" height="11"/><rect class="a2" x="10" y="4" width="11" height="11"/>',
   cut: '<rect x="3" y="6" width="18" height="13" rx="1"/><circle class="a2" cx="12" cy="12.5" r="3.5" stroke-dasharray="2 1.6"/>',
   uncut: '<rect x="3" y="6" width="18" height="13" rx="1"/><path class="a2" d="M4 20L20 4"/>',
+  sectionBox: '<path d="M4 8 L12 4 L20 8 L20 16 L12 20 L4 16 Z"/><path class="a2" d="M4 8 L12 12 L20 8 M12 12 L12 20"/>',
   unjoin: '<rect x="2" y="8" width="8" height="8"/><rect class="a2" x="14" y="8" width="8" height="8"/>',
   properties: '<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M9 4v16"/><path class="a2" d="M5.5 9h1.5M5.5 13h1.5M12 9h6M12 13h6M12 17h4"/>',
   paste: '<rect x="5" y="4" width="14" height="17" rx="1"/><path class="af" d="M9 2.5h6v4H9z"/><path d="M8 11h8M8 15h5"/>',
@@ -342,11 +345,11 @@ const ICON_ALIAS = {
   parking: "parking", linemark: "lineMark", kerb: "kerb", "kerb-ramp": "kerbRamp",
   "export-ifc": "exportIfc", "tag-revision": "revisionTag", "color-legend": "colorLegend", "a-flip": "flip", "a-fit": "zoomFit",
   // view
-  "v-plan": "planView", "v-floorplan": "planView", "v-ceilingplan": "ceilingPlan", "v-3d": "view3d", "v-section": "section", "v-elev": "elevation",
+  "v-plan": "planView", "v-floorplan": "planView", "v-ceilingplan": "ceilingPlan", "v-3d": "view3d", "v-section": "section", "v-callout": "callout", "v-elev": "elevation",
   "v-draft": "drafting", "v-legend": "legend", "v-sched": "schedule", "v-sched-qty": "schedule", "v-sched-mto": "schedule", "v-sched-sheets": "sheet", "v-sched-views": "schedule", "v-sheet": "sheet", "v-dup": "dupView", "v-vg": "visibility",
-  "v-filters": "filters", "v-template": "template",
+  "v-filters": "filters", "v-template": "template", "v-shortcuts": "keyboard",
   // manage
-  "m-materials": "materials", "m-units": "units", "m-params": "params", "m-globals": "params", "m-shared": "shared", "m-styles": "styles", "m-phases": "phases", "m-options": "options", "m-addset": "addSet", "m-pickedit": "pickEdit", "m-warnings": "warnings",
+  "m-materials": "materials", "m-units": "units", "m-params": "params", "m-globals": "params", "m-shared": "shared", "m-styles": "styles", "m-phases": "phases", "m-options": "options", "m-addset": "addSet", "m-pickedit": "pickEdit", "m-warnings": "warnings", "m-purge": "delete",
   "m-revisions": "revisions", "m-snaps": "snaps", "m-linestyles": "lineStyles", "m-lineweights": "lineWeights", "m-linepatterns": "linePatterns", "m-fillpatterns": "fillPatterns",
   "m-tempdim": "tempDim", "m-annfam": "annFamily", "m-families": "families", export: "exportSheets", "project-info": "projectInfo",
   // help

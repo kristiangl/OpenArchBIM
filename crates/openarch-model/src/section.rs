@@ -914,6 +914,15 @@ impl Document {
             _ => s.far_clip_mm.unwrap_or_else(|| self.section_fit_depth(s)),
         };
         let mut out: Vec<Slice> = runs.iter().map(|r| Slice { o, right, look, lo: r.u0, hi: r.u1, plane: r.d, depth, far: s.far_clip }).collect();
+        // a callout of the section takes the part of the runs inside its box
+        if let Some((a, b)) = self.callout_box(view) {
+            out.retain_mut(|sl| {
+                sl.lo = sl.lo.max(a.x);
+                sl.hi = sl.hi.min(b.x);
+                sl.hi > sl.lo
+            });
+            return (!out.is_empty()).then_some(out);
+        }
         if !self.view_cropped(view) {
             if let Some((lo, hi)) = self.model_bounds() {
                 let us: Vec<f64> = [Point::new(lo.x, lo.y), Point::new(hi.x, lo.y), Point::new(hi.x, hi.y), Point::new(lo.x, hi.y)].iter().map(|p| (p.x - o.x) * right.x + (p.y - o.y) * right.y).collect();
@@ -938,8 +947,12 @@ impl Document {
             let (a, b) = self.model_z_extent();
             (a - 1500.0, b + 1500.0)
         };
-        let (z0, z1) = if self.view_cropped(view) { s.z_range.unwrap_or_else(fit) } else { fit() };
-        Some(ElevFrame { origin: [first.o.x, first.o.y], look: [first.look.x, first.look.y], right: [first.right.x, first.right.y], left_mm: (-first.lo).max(0.0), right_mm: last.hi, depth_mm: first.depth, z_min: z0, z_max: z1 })
+        let (z0, z1) = match self.callout_box(view) {
+            Some((a, b)) => (a.y, b.y),
+            None if self.view_cropped(view) => s.z_range.unwrap_or_else(fit),
+            None => fit(),
+        };
+        Some(ElevFrame { origin: [first.o.x, first.o.y], look: [first.look.x, first.look.y], right: [first.right.x, first.right.y], left_mm: if self.callout_box(view).is_some() { -first.lo } else { (-first.lo).max(0.0) }, right_mm: last.hi, depth_mm: first.depth, z_min: z0, z_max: z1 })
     }
 
     /// Whether the section line shows in a plan whose cut plane is at `z`.
@@ -1055,6 +1068,7 @@ impl Document {
                     out.push(ElevItem { id, category: "Walls", depth, polys: vec![rect(cut.u0, cut.u1, z0, z1)], fill, cut: true, material: material.map(str::to_string), holes, ..Default::default() });
                 }
             };
+            let first_item = out.len();
             if let Some(wlay) = layer_geo.get(&id) {
                 for (k, layer) in wlay.layers.iter().enumerate().filter(|(_, l)| !l.is_void && l.thickness > 0.0) {
                     for shape in &layer.shapes {
@@ -1071,6 +1085,21 @@ impl Document {
                     self.far_outline(sl, &[p.as_slice()], id, "Walls", z0, z1, far_lines);
                 }
             }
+            // reveals: a notch out of each layer the groove runs through
+            for (r0, r1, strip) in self.wall_reveal_strips(id, w) {
+                for cut in sl.cuts(&[strip.as_slice()], sl.plane + PLANE_EPS) {
+                    for it in &mut out[first_item..] {
+                        let Some(poly) = it.polys.first() else { continue };
+                        let (umin, umax) = poly.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p[0]), b.max(p[0])));
+                        let (zmin, zmax) = poly.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p[1]), b.max(p[1])));
+                        let (u0, u1) = (cut.u0.min(cut.u1).max(umin), cut.u0.max(cut.u1).min(umax));
+                        let (h0, h1) = (r0.max(zmin), r1.min(zmax));
+                        if u1 - u0 > 0.1 && h1 - h0 > 0.1 {
+                            it.holes.push(rect(u0, u1, h0, h1));
+                        }
+                    }
+                }
+            }
         }
         // ---- floors
         for (id, e) in self.iter() {
@@ -1079,7 +1108,7 @@ impl Document {
                 continue;
             }
             let Some(surface) = self.floor_surface(fl) else { continue };
-            let loops: Vec<Vec<Point>> = fl.loops().iter().map(|l| crate::curve::loop_polygon(l, 20.0)).collect();
+            let loops: Vec<Vec<Point>> = fl.polygons(20.0);
             let rings: Vec<&[Point]> = loops.iter().filter(|l| l.len() >= 3).map(|l| l.as_slice()).collect();
             let ft = self.floor_type(fl.floor_type);
             let bands: Vec<(Option<&str>, f64, bool)> = match ft {
@@ -1148,17 +1177,45 @@ impl Document {
                 if !it.polys.is_empty() { out.push(it); }
             }
         }
-        // ---- ceilings: cut through their layers from the top down, as floors are; a basic ceiling as a thin band
-        for (id, c) in self.ceilings() {
+        // ---- wall sweeps: cut where the plane crosses them
+        let outlines = self.wall_outlines();
+        for &id in outlines.keys() {
             if hidden(id) {
                 continue;
             }
-            let slab = self.ceiling_slab(c);
+            let pieces = self.wall_sweep_pieces(id, outlines.get(&id));
+            if pieces.is_empty() {
+                continue;
+            }
+            for mut it in self.sweep_view_items(id, &pieces, &|p| sl.u(p), &|p| sl.d(p), 0.0, 0.0, Some(sl.plane + PLANE_EPS)) {
+                it.polys = it.polys.iter().map(|p| sl.clip_width(p)).filter(|p| p.len() >= 3).collect();
+                if !it.polys.is_empty() { out.push(it); }
+            }
+        }
+        // ---- fascias and gutters
+        for (id, _) in self.roof_sweeps() {
+            if hidden(id) {
+                continue;
+            }
+            let pieces = self.roof_sweep_pieces(id);
+            let sub = self.roof_sweep(id).and_then(|s| self.roof_sweep_type(s.sweep_type)).map_or("Fascias", |t| if t.kind == crate::roofsweep::RoofSweepKind::Gutter { "Gutters" } else { "Fascias" });
+            for mut it in self.sweep_view_items_as(id, &pieces, &|p| sl.u(p), &|p| sl.d(p), 0.0, 0.0, Some(sl.plane + PLANE_EPS), "Roofs", sub) {
+                it.polys = it.polys.iter().map(|p| sl.clip_width(p)).filter(|p| p.len() >= 3).collect();
+                if !it.polys.is_empty() { out.push(it); }
+            }
+        }
+        // ---- ceilings and roof soffits: cut through their layers from the top down, as floors are; a basic ceiling as a thin band
+        let linings = self.ceilings().into_iter().map(|(id, c)| (id, self.ceiling_slab(c), self.ceiling_type(c.ceiling_type).map(|t| &t.layers), "Ceilings", None))
+            .chain(self.soffits().into_iter().map(|(id, s)| (id, self.soffit_slab(s), self.soffit_type(s.soffit_type).map(|t| &t.layers), "Roofs", Some("Soffits"))));
+        for (id, slab, layers, category, subcat) in linings {
+            if hidden(id) {
+                continue;
+            }
             let Some(surface) = self.floor_surface(&slab) else { continue };
-            let loops: Vec<Vec<Point>> = c.loops.iter().map(|l| crate::curve::loop_polygon(l, 20.0)).collect();
+            let loops: Vec<Vec<Point>> = slab.polygons(20.0);
             let rings: Vec<&[Point]> = loops.iter().filter(|l| l.len() >= 3).map(|l| l.as_slice()).collect();
-            let bands: Vec<(Option<&str>, f64, bool)> = match self.ceiling_type(c.ceiling_type) {
-                Some(t) if !t.layers.is_empty() => t.layers.iter().map(|l| (Some(l.material.as_str()), l.thickness_mm, l.is_void)).collect(),
+            let bands: Vec<(Option<&str>, f64, bool)> = match layers {
+                Some(ls) if !ls.is_empty() => ls.iter().map(|l| (Some(l.material.as_str()), l.thickness_mm, l.is_void)).collect(),
                 _ => vec![(None, 2.0, false)],
             };
             for cut in sl.cuts(&rings, sl.plane + PLANE_EPS) {
@@ -1171,12 +1228,12 @@ impl Document {
                         continue;
                     }
                     let poly = vec![[cut.u0, t0 - lo], [cut.u1, t1 - lo], [cut.u1, t1 - hi], [cut.u0, t0 - hi]];
-                    out.push(ElevItem { id, category: "Ceilings", depth: -1.0 + 0.002, polys: vec![poly], fill: mat.map_or([200, 200, 196], shade), cut: true, material: mat.map(str::to_string), ..Default::default() });
+                    out.push(ElevItem { id, category, sub: subcat.map(str::to_string), depth: -1.0 + 0.002, polys: vec![poly], fill: mat.map_or([200, 200, 196], shade), cut: true, material: mat.map(str::to_string), ..Default::default() });
                 }
             }
             if far_wanted {
                 let (top, thick) = (surface.base, bands.iter().map(|b| b.1).sum::<f64>());
-                self.far_outline(sl, &rings, id, "Ceilings", top - thick, top, far_lines);
+                self.far_outline(sl, &rings, id, category, top - thick, top, far_lines);
             }
         }
         // ---- toposolids: the ground's profile with its layers below

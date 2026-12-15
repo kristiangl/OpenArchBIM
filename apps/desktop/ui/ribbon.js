@@ -24,7 +24,10 @@ const MODIFY_TAB = [
     modifyItem("Copy", "copy", { project: "clip-copy" }),
     modifyItem("Match Type", "matchType", { project: "match-type" }) ] },
   { label: "Geometry", items: [
-    modifyItem("Join", "join", null), modifyItem("Unjoin", "unjoin", null),
+    modifyItem("Join", "join", { project: "join-geom" }, { menu: [
+      modifyItem("Join Geometry", "join", { project: "join-geom" }),
+      modifyItem("Switch Join Order", "join", { project: "join-switch" }) ] }),
+    modifyItem("Unjoin", "unjoin", { project: "unjoin-geom" }),
     modifyItem("Cut", "cut", null), modifyItem("Uncut", "uncut", null),
     modifyItem("Wall Joins", "wallJoins", { project: "wjoin" }), modifyItem("Paint", "paint", null) ] },
   { label: "Controls", items: [
@@ -56,6 +59,7 @@ const MODIFY_TAB = [
       modifyItem("By Element", "overrideGfx", { project: "override-el" }),
       modifyItem("By Category", "overrideGfx", { project: "override-cat" }) ] }),
     modifyItem("Reveal Hidden Elements (RH)", "revealHidden", { project: "reveal" }, { iconOnly: true }),
+    modifyItem("Selection Box (BX)", "sectionBox", { project: "sel-box" }, { iconOnly: true }),
     modifyItem("Temporary Hide/Isolate", "tempHide", { project: "temp-hide-el" }, { iconOnly: true, menu: [
       modifyItem("Isolate Category (IC)", "tempHide", { project: "temp-iso-cat" }),
       modifyItem("Hide Category (HC)", "tempHide", { project: "temp-hide-cat" }),
@@ -77,13 +81,13 @@ const RIBBON = {
       { id: "wall", label: "Wall", big: true }, { id: "door", label: "Door", big: true },
       { id: "window", label: "Window", big: true }, { id: "component", label: "Component", big: true },
       { id: "column", label: "Column", big: true },
-      { id: "roof", label: "Roof", big: true }, { id: "ceiling", label: "Ceiling", big: true },
+      { id: "roof", label: "Roof", big: true, menu: [{ id: "roof", label: "Roof by Footprint" }, { id: "roof-extrusion", label: "Roof by Extrusion" }, { id: "roof-fascia", label: "Roof: Fascia" }, { id: "roof-gutter", label: "Roof: Gutter" }, { id: "roof-soffit", label: "Roof: Soffit" }] }, { id: "ceiling", label: "Ceiling", big: true },
       { id: "floor", label: "Floor", big: true }, { id: "curtain", label: "Curtain System", big: true },
       { id: "curtain-grid", label: "Curtain Grid", big: true },
       { id: "stair", label: "Stair", big: true }, { id: "ramp", label: "Ramp", big: true },
       { id: "railing", label: "Railing", big: true, menu: [{ id: "railing-sketch", label: "Sketch Path" }, { id: "railing-stair", label: "Place on Stair/Ramp" }] } ] },
     { label: "Circulation", items: [] },
-    { label: "Opening", items: [{ id: "wall-opening", label: "Wall Opening" }] },
+    { label: "Opening", items: [{ id: "shaft", label: "Shaft" }, { id: "wall-opening", label: "Wall Opening" }] },
     { label: "Model", items: [
       { id: "model-line", label: "Model Line" }, { id: "model-text", label: "Model Text" }, { id: "model-group", label: "Model Group" } ] },
     { label: "Room & Area", items: [
@@ -149,24 +153,27 @@ const RIBBON = {
   View: [
     { label: "Create", items: [
       { id: "v-plan", label: "Plan Views", big: true, menu: [
-        { id: "v-floorplan", label: "Floor Plan" }, { id: "v-ceilingplan", label: "Reflected Ceiling Plan" } ] }, { id: "v-3d", label: "3D View", big: true },
-      { id: "v-section", label: "Section", big: true }, { id: "v-elev", label: "Elevation", big: true },
+        { id: "v-floorplan", label: "Floor Plan" }, { id: "v-ceilingplan", label: "Reflected Ceiling Plan" } ] }, { id: "v-3d", label: "3D View", big: true, menu: [
+        { id: "v-3d", label: "Default 3D View" }, { id: "v-camera", label: "Camera" } ] },
+      { id: "v-section", label: "Section", big: true }, { id: "v-callout", label: "Callout", big: true }, { id: "v-scopebox", label: "Scope Box", big: true }, { id: "v-matchline", label: "Matchline", big: true, menu: [{ id: "v-matchline", label: "Matchline" }, { id: "v-viewref", label: "View Reference" }] }, { id: "v-elev", label: "Elevation", big: true },
       { id: "v-draft", label: "Drafting View", big: true }, { id: "v-legend", label: "Legend", big: true, menu: [{ id: "v-legend", label: "Legend" }, { id: "v-keylegend", label: "Keynote Legend" }] },
       { id: "v-sched", label: "Schedules", big: true, menu: [
         { id: "v-sched-qty", label: "Schedule/Quantities" }, { id: "v-sched-mto", label: "Material Takeoff" }, { id: "v-sched-sheets", label: "Sheet List" }, { id: "v-sched-views", label: "View List" } ] }, { id: "v-sheet", label: "Sheet", big: true },
-      { id: "v-dup", label: "Duplicate View", big: true } ] },
+      { id: "v-dup", label: "Duplicate View", big: true, menu: [{ id: "v-dup", label: "Duplicate" }, { id: "v-dup-detail", label: "Duplicate with Detailing" }, { id: "v-dup-dep", label: "Duplicate as Dependent" }] } ] },
     { label: "Graphics", items: [
       { id: "v-vg", label: "Visibility / Graphics", big: true }, { id: "v-filters", label: "Filters", big: true },
       { id: "v-template", label: "View Templates", big: true } ] },
     { label: "Export", items: [
       { id: "export", label: "Export", big: true } ] },
+    { label: "User Interface", items: [
+      { id: "v-shortcuts", label: "Keyboard Shortcuts", big: true } ] },
   ],
   Manage: [
     { label: "Settings", items: [
       { id: "m-materials", label: "Materials", big: true }, { id: "m-units", label: "Project Units", big: true },
       { id: "m-params", label: "Project Parameters", big: true }, { id: "m-globals", label: "Global Parameters", big: true }, { id: "m-shared", label: "Shared Parameters", big: true },
       { id: "m-styles", label: "Object Styles", big: true }, { id: "m-phases", label: "Phasing", big: true },
-      { id: "m-revisions", label: "Revisions", big: true }, { id: "m-snaps", label: "Snaps", big: true } ] },
+      { id: "m-revisions", label: "Revisions", big: true }, { id: "m-snaps", label: "Snaps", big: true }, { id: "m-purge", label: "Purge Unused", big: true } ] },
     { label: "Additional Settings", items: [
       { id: "m-linestyles", label: "Line Styles", big: true },
       { id: "m-lineweights", label: "Line Weights", big: true }, { id: "m-linepatterns", label: "Line Patterns", big: true },
