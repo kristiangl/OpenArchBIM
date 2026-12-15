@@ -3603,6 +3603,7 @@ $("#qa-measure").onclick = () => {
   if (app.doc !== "project") { setPrompt("Measure works in a project's plan, elevation and section views.", true); return; }
   runCommand("me");
 };
+$("#props-help").onclick = (e) => { e.preventDefault(); Help.guide(); };
 // Help is a drop-down on the top bar, not a ribbon tab
 $("#qa-help").onclick = async (e) => {
   const r = e.currentTarget.getBoundingClientRect();
@@ -3610,6 +3611,9 @@ $("#qa-help").onclick = async (e) => {
   showMenu(r.left, r.bottom, [
     { label: "Check for Updates...", title: v ? `This is version ${v.version}` : "For the installed desktop program", run: () => Updates.check(true) },
     { label: "Open Log Folder", run: () => runCommand("open-log") },
+    { label: "User Guide", title: "Getting started, on the project's GitHub pages", run: () => Help.guide() },
+    { label: "Report a Problem...", title: "Opens a new GitHub issue with the version filled in", run: () => Help.report() },
+    { label: "About OpenArch BIM", run: () => Help.about() },
   ]);
 };
 
