@@ -794,6 +794,8 @@ pub enum Element {
     Soffit(crate::soffit::Soffit),
     Shaft(crate::shaft::Shaft),
     ScopeBox(crate::scopebox::ScopeBox),
+    Matchline(crate::matchline::Matchline),
+    ViewReference(crate::matchline::ViewReference),
 }
 
 impl Element {
@@ -865,6 +867,8 @@ impl Element {
             Element::Soffit(_) => "Soffit",
             Element::Shaft(_) => "Shaft",
             Element::ScopeBox(_) => "ScopeBox",
+            Element::Matchline(_) => "Matchline",
+            Element::ViewReference(_) => "ViewReference",
             Element::Family(_) => "Family",
             Element::FamilyType(_) => "FamilyType",
             Element::FamilyInstance(_) => "FamilyInstance",

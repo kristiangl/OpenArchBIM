@@ -100,6 +100,8 @@ impl Document {
             Element::Section(_) => "Sections",
             Element::Callout(_) => "Callouts",
             Element::ScopeBox(_) => "Scope Boxes",
+            Element::Matchline(_) => "Matchline",
+            Element::ViewReference(_) => "View References",
             Element::ElevationMarker(_) => "Elevations",
             Element::DetailLine(_) | Element::ModelLine(_) => "Lines",
             Element::RefPlane(_) => "Reference Planes",

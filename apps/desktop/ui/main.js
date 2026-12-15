@@ -272,6 +272,8 @@ const COMMANDS = {
   "v-shortcuts": () => Shortcuts.open(),
   "v-camera": () => startCamera(),
   "v-scopebox": () => startScopeBox(),
+  "v-matchline": () => startMatchline(),
+  "v-viewref": () => startViewRef(),
   "v-dup": () => duplicateView(),
   "v-dup-detail": () => duplicateView(curView(), "with_detailing"),
   "v-dup-dep": () => { const v = curView(); if (v && !canHaveDependents(v)) { setPrompt("Only plan views can have dependent views so far.", true); return; } duplicateView(v, "dependent"); },
@@ -2862,6 +2864,38 @@ async function startScopeBox() {
   if (!(await ensurePlan("A scope box"))) return;
   Plan.setTool("scopebox");
 }
+// View > Matchline: click its points in a plan, Enter finishes. It shows in every plan its height takes in.
+async function startMatchline() {
+  if (!(await ensurePlan("A matchline"))) return;
+  Plan.setTool("matchline");
+}
+Plan.callbacks.addMatchline = async (points) => {
+  const r = await run("add_matchline", { points });
+  if (!r) return;
+  Plan.setTool("select");
+  await refresh();
+  app.selection = [r.id]; Plan.setSelection([r.id]); renderProperties(); updateRibbonContext();
+  setPrompt("Matchline made. Place a View Reference beside it to name the view that carries on.");
+};
+// View > View Reference: one click in a plan. Its target starts as another part of the same plan (a dependent of the
+// same primary) when there is one, else another plan; Properties changes it.
+async function startViewRef() {
+  if (!(await ensurePlan("A view reference"))) return;
+  Plan.setTool("viewref");
+}
+Plan.callbacks.addViewRef = async (at) => {
+  const here = curView();
+  const views = app.info.views.filter((x) => x.id !== here?.id && x.view_kind === here?.view_kind);
+  const root = here?.parent ?? here?.id;
+  const target = views.find((x) => x.parent === root || x.id === root) || views[0];
+  if (!target) { setPrompt("A view reference needs another plan view to name.", true); return; }
+  const r = await run("add_view_reference", { view_id: here.id, target: target.id, at });
+  if (!r) return;
+  Plan.setTool("select");
+  await refresh();
+  app.selection = [r.id]; Plan.setSelection([r.id]); renderProperties(); updateRibbonContext();
+  setPrompt(`View reference to ${target.name}. Change its Target View in Properties.`);
+};
 Plan.callbacks.addScopeBox = async (a, b) => {
   const r = await run("add_scope_box", { a, b });
   if (!r) return;

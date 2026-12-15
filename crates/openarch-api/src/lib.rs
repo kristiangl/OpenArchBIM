@@ -30,6 +30,7 @@ mod ceilings;
 mod soffits;
 mod shafts;
 mod scopeboxes;
+mod matchlines;
 mod phasing;
 mod designopt;
 mod sun;
@@ -354,6 +355,9 @@ impl Session {
             return r;
         }
         if let Some(r) = self.handle_scope_boxes(method, p) {
+            return r;
+        }
+        if let Some(r) = self.handle_matchlines(method, p) {
             return r;
         }
         if let Some(r) = self.handle_shafts(method, p) {
@@ -3455,6 +3459,7 @@ impl Session {
             if let Some(c) = soffits::drawing(d, vid).as_object() { o.extend(c.clone()); }
             if let Some(c) = shafts::drawing(d, vid).as_object() { o.extend(c.clone()); }
             if let Some(c) = scopeboxes::drawing(d, vid).as_object() { o.extend(c.clone()); }
+            if let Some(c) = matchlines::drawing(d, vid).as_object() { o.extend(c.clone()); }
             if let Some(t) = topo::drawing(d, vid).as_object() { o.extend(t.clone()); }
             if let Some(t) = propline::drawing(d, vid).as_object() { o.extend(t.clone()); }
             if let Some(t) = cad::drawing(d, vid).as_object() { o.extend(t.clone()); }
@@ -3494,7 +3499,7 @@ impl Session {
             "display": { "isolated": false, "reveal": false, "revealed": [], "temporary": false },
             "walls": [], "curtains": [], "floors": [], "roofs": [], "roof_sweeps": [], "inserts": [], "markers": [], "marker_family": null, "site_points": null,
             "sections": [], "section_family": null, "section_tail_family": null, "grids": [], "dimensions": [], "spots": [], "wall_groups": [],
-            "cad_imports": [], "ceilings": [], "soffits": [], "shafts": [], "scope_boxes": [], "color_fills": [], "color_legends": [], "color_location": "background", "contour_labels": [],
+            "cad_imports": [], "ceilings": [], "soffits": [], "shafts": [], "scope_boxes": [], "matchlines": [], "view_references": [], "color_fills": [], "color_legends": [], "color_location": "background", "contour_labels": [],
             "property_lines": [], "railings": [], "ramps": [], "room_separators": [], "room_tags": [], "rooms": [], "stairs": [],
             "structure": [], "toposolids": [], "traffic": [], "element_tags": [], "revision_clouds": [], "revision_tags": [],
             "line_patterns": graphics::line_pattern_defs(d), "fill_patterns": graphics::fill_pattern_defs(d),
@@ -3845,6 +3850,8 @@ impl Session {
             Element::Soffit(s) => Ok(self.soffit_props(id, s)),
             Element::Shaft(s) => Ok(self.shaft_props(id, s)),
             Element::ScopeBox(b) => Ok(self.scope_box_props(id, b)),
+            Element::Matchline(m) => Ok(self.matchline_props(id, m)),
+            Element::ViewReference(r) => Ok(self.view_reference_props(id, r)),
             Element::Toposolid(t) => Ok(self.toposolid_props(id, t)),
             Element::ContourLabel(l) => Ok(self.contour_label_props(id, l)),
             Element::PropertyLine(pl) => Ok(self.property_line_props(id, pl)),
