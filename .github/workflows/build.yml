@@ -17,7 +17,14 @@ on:
     paths-ignore: ["**/*.md", ".gitignore"]
   pull_request:
     paths-ignore: ["**/*.md", ".gitignore"]
+  # Run by hand from the Actions tab. With a release tag (v0.3.0) and run on main, it also makes that tag on the
+  # commit built and publishes the release, the same as pushing the tag would.
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Release tag to make and publish (e.g. v0.3.0). Leave empty to only build installers."
+        required: false
+        default: ""
 
 concurrency:
   group: build-${{ github.ref }}
@@ -50,6 +57,7 @@ jobs:
             label: linux
     runs-on: ${{ matrix.os }}
     env:
+      RELEASE: ${{ github.event.inputs.release }}
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
     steps:
@@ -79,6 +87,13 @@ jobs:
         run: |
           version=""
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then version="${GITHUB_REF_NAME#v}"; fi
+          if [[ -n "$RELEASE" ]]; then
+            if [[ "$GITHUB_REF" != refs/heads/main || "$RELEASE" != v* ]]; then
+              echo "::error::A release from the Actions tab is run on main with a tag like v0.3.0."
+              exit 1
+            fi
+            version="${RELEASE#v}"
+          fi
           signed=false
           if [[ -n "$TAURI_SIGNING_PRIVATE_KEY" ]]; then signed=true; fi
           if [[ -n "$version" && "$signed" != true ]]; then
@@ -134,18 +149,27 @@ jobs:
   # A tag publishes the installers as a GitHub Release, with latest.json for Help > Check for Updates.
   release:
     needs: app
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.event.inputs.release != '' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      # the pushed tag, or the one typed in when run by hand
+      TAG: ${{ github.event.inputs.release || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
       - name: Release files and latest.json
-        run: node .github/scripts/release-files.mjs artifacts release "${GITHUB_REF_NAME#v}" "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME"
+        run: node .github/scripts/release-files.mjs artifacts release "${TAG#v}" "$GITHUB_REPOSITORY" "$TAG"
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" release/* --title "OpenArch BIM ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag
+        # a pushed tag is checked to exist; from the Actions tab the tag is made here, on the commit that was built
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            gh release create "$TAG" release/* --title "OpenArch BIM ${TAG#v}" --generate-notes --verify-tag
+          else
+            gh release create "$TAG" release/* --title "OpenArch BIM ${TAG#v}" --generate-notes --target "$GITHUB_SHA"
+          fi
